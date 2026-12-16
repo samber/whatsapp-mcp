@@ -12,9 +12,9 @@ const WIDTH = 1200;
 const HEIGHT = 630;
 const SANS = 'Helvetica Neue, Helvetica, Arial, sans-serif';
 
-// Logo palette: navy ground of the mark for the wordmark, a neutral grey for secondary text.
+// Logo palette: site ink for the wordmark, a neutral grey for secondary text.
 const DESK = '#f4f5f6';
-const INK = '#1d2b53';
+const INK = '#0d253f';
 const MUTED = '#5b616b';
 
 // The mark is drawn on a 32-unit grid; 7x gives a 224 px mark.
