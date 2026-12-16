@@ -15,7 +15,7 @@ some accounts send, "every account" otherwise, the same for every visitor. No sc
 <li><span>We never store your conversations.</span></li>
 <li><span>Metadata are removed at the end of the WhatsApp session, or 180 days without use.</span></li>
 </ul>
-<form class="actions" method="post" action="/oauth/whatsapp/link">
+<form class="actions confirm" method="post" action="/oauth/whatsapp/link">
 <input type="hidden" name="id" value="{{.Data.ID}}">
 <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
 <p><label><input type="checkbox" name="accept" value="yes" required> I understand the risk and want to link my WhatsApp account.</label></p>

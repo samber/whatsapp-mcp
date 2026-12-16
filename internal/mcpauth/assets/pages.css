@@ -510,6 +510,15 @@ a.brand:hover {
   }
 }
 
+/* Risk confirmation row: the checkbox sentence gets the wide column, so it
+   wraps to two lines next to a narrower Continue button. */
+@media (min-width: 30rem) {
+  .actions.confirm {
+    grid-template-columns: 1fr 7rem;
+    align-items: center;
+  }
+}
+
 /* The pairing QR code. The PNG is rendered at a fixed pixel size, so cap it to
    the card width and keep the modules sharp when the browser scales it. */
 .qr {
