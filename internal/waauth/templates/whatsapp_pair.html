@@ -1,15 +1,17 @@
 {{define "title"}}Scan the code{{end}}
 
 {{/*
-The pairing page. It reloads itself (meta refresh, no script) to show the
-next QR code and to finish once WhatsApp confirms the link. The QR image is
-inline (data URI): the code never appears in a URL or on disk.
+The pairing page. Its script swaps in the next QR code without reloading, so
+text typed in the phone field survives, and reloads the page to finish once
+WhatsApp confirms the link. Without script, a meta refresh reloads the whole
+page instead. The QR image is inline (data URI): the code never appears in a
+URL or on disk.
 */}}
 {{define "main" -}}
 {{- if not .Data.Failed}}
-<meta http-equiv="refresh" content="{{.Data.Refresh}}">
+<noscript><meta http-equiv="refresh" content="{{.Data.Refresh}}"></noscript>
 {{- end}}
-<section class="card" aria-labelledby="page-title">
+<section class="card" data-state="{{.Data.State}}" aria-labelledby="page-title">
 <h1 id="page-title">Link WhatsApp</h1>
 {{- if .Data.Failed}}
 <p class="message">The code expired before it was scanned, and the connection to WhatsApp was closed.</p>

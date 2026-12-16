@@ -337,6 +337,11 @@ func (u *Upstream) servePair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Has(paramPoll) {
+		u.servePairPoll(w, r, s)
+		return
+	}
+
 	u.mu.Lock()
 	state := s.state
 	pages := u.pages
@@ -357,6 +362,23 @@ func (u *Upstream) servePair(w http.ResponseWriter, r *http.Request) {
 		u.renderInfo(w, r, http.StatusOK, pageDone)
 	case stateStarting, statePairing, stateFailed, stateNone:
 		u.renderPair(w, r, http.StatusOK, s, "")
+	}
+}
+
+// servePairPoll answers pairScript: the pairing page while a code is shown or
+// pending, else 204 so the script reloads the page, whose navigation takes the
+// next step. It never claims a finished pairing.
+func (u *Upstream) servePairPoll(w http.ResponseWriter, r *http.Request, s *slot) {
+	u.mu.Lock()
+	state := s.state
+	u.mu.Unlock()
+
+	switch state {
+	case stateStarting, statePairing, stateFailed, stateNone:
+		u.renderPair(w, r, http.StatusOK, s, "")
+	case stateWarning, statePaired, stateDone:
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

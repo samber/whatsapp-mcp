@@ -100,6 +100,13 @@ type warningView struct {
 	warningNotes
 }
 
+// The states of the pairing page, in its data-state attribute.
+const (
+	pairStateFailed  = "failed"
+	pairStateWaiting = "waiting"
+	pairStateCode    = "code"
+)
+
 // pairView is the data of the pairing page.
 type pairView struct {
 	ID, CSRF string
@@ -113,6 +120,8 @@ type pairView struct {
 	Failed, CanRestart bool
 	// Waiting: the connection is not showing a code yet.
 	Waiting bool
+	// State names what the page shows, for pairScript to tell when it changed.
+	State string
 }
 
 func (u *Upstream) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
@@ -157,9 +166,29 @@ func (u *Upstream) renderPair(w http.ResponseWriter, r *http.Request, status int
 	}
 
 	v.Waiting = !v.Failed && v.QR == ""
+
+	switch {
+	case v.Failed:
+		v.State = pairStateFailed
+	case v.Waiting:
+		v.State = pairStateWaiting
+	default:
+		v.State = pairStateCode
+	}
 	u.mu.Unlock()
 
-	u.render(w, r, status, tmplPair, v)
+	u.mu.Lock()
+	p := u.pages
+	u.mu.Unlock()
+
+	if p == nil {
+		u.log.ErrorContext(r.Context(), "waauth: no pages wired")
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+
+	p.RenderPageWithScript(w, r, status, tmplPair, v, pairScript)
 }
 
 // retentionWords says d in hours, or in minutes when not a whole number of

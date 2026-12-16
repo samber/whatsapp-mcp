@@ -2,6 +2,7 @@ package waauth
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"html"
@@ -34,6 +35,38 @@ func (h *harness) pairPage() (*conformance.Browser, conformance.Answer, *fakePai
 	return b, pair, f
 }
 
+// wantPairScript checks the page carries pairScript once and its CSP allows
+// that script by hash alone, with no unsafe-inline.
+func wantPairScript(t *testing.T, pair conformance.Answer) {
+	t.Helper()
+
+	body := pair.Body
+
+	_, afterOpen, ok := strings.Cut(body, "<script>")
+	script, _, closed := strings.Cut(afterOpen, "</script>")
+
+	if !ok || !closed || script != pairScript {
+		t.Fatalf("pair page script = %q, want pairScript", script)
+	}
+
+	csp := pair.Header.Get("Content-Security-Policy")
+	sum := sha256.Sum256([]byte(script))
+
+	for _, want := range []string{"script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'", "connect-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("pair page CSP %q lacks %q", csp, want)
+		}
+	}
+
+	if strings.Contains(csp, "unsafe-inline") || strings.Contains(csp, "unsafe-eval") {
+		t.Errorf("pair page CSP %q allows unsafe script", csp)
+	}
+
+	if strings.Count(body, "<script") != 1 {
+		t.Error("pair page carries more than one script")
+	}
+}
+
 func TestPair_ShowsDataURIQRAndMetaRefresh(t *testing.T) {
 	t.Parallel()
 
@@ -50,15 +83,13 @@ func TestPair_ShowsDataURIQRAndMetaRefresh(t *testing.T) {
 		t.Errorf("QR is not a PNG (%v)", err)
 	}
 
-	for _, want := range []string{`<meta http-equiv="refresh" content="5">`, `action="/oauth/whatsapp/phone"`} {
+	for _, want := range []string{`<noscript><meta http-equiv="refresh" content="5"></noscript>`, `action="/oauth/whatsapp/phone"`, `data-state="code"`} {
 		if !strings.Contains(pair.Body, want) {
 			t.Errorf("pair page lacks %q", want)
 		}
 	}
 
-	if strings.Contains(pair.Body, "<script") {
-		t.Error("pair page carries a script")
-	}
+	wantPairScript(t, pair)
 
 	if strings.Contains(pair.Body, testQRCode) || strings.Contains(pair.Body, "fictional-qr-payload") {
 		t.Error("pair page shows the QR payload as text")
@@ -155,6 +186,35 @@ func TestPair_RepairKeepsUserAndReplacesDevice(t *testing.T) {
 
 	if len(ids) != 2 || ids[0] != ids[1] || ids[0] != u.ID || u.DeviceJID != testDeviceUser+":4@s.whatsapp.net" {
 		t.Errorf("adopted %v, user %s device %s; want one user, the newer device", ids, u.ID, u.DeviceJID)
+	}
+}
+
+// TestPair_PollKeepsPairingForTheNavigation: the script's polls answer 200
+// with the page while a code shows, then 204 once paired, and never claim the
+// pairing: the browser's own navigation still gets the redirect.
+func TestPair_PollKeepsPairingForTheNavigation(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{})
+	b, pair, f := h.pairPage()
+	form := stepForm(t, pair)
+	poll := pairPath(form) + "&" + paramPoll + "=1"
+
+	if got := b.Get(poll); got.Status != http.StatusOK || !strings.Contains(got.Body, `data-state="code"`) {
+		t.Fatalf("poll while a code shows = %d, want the pairing page", got.Status)
+	}
+
+	f.succeed(testDeviceUser, 3)
+
+	eventually(t, "poll sees pairing", func() bool { return b.Get(poll).Status == http.StatusNoContent })
+
+	if got := b.Get(poll); got.Status != http.StatusNoContent {
+		t.Errorf("second poll = %d, want 204 again: a poll never claims", got.Status)
+	}
+
+	end := b.Get(pairPath(form))
+	if loc := end.Location(); end.Status != http.StatusSeeOther || loc == nil || loc.Query().Get("code") == "" {
+		t.Errorf("navigation after polls = %d %v, want the redirect to the client with a code", end.Status, loc)
 	}
 }
 

@@ -129,6 +129,7 @@ type WaitlistStore interface {
 // implements it.
 type Pages interface {
 	RenderPage(w http.ResponseWriter, r *http.Request, status int, name string, data any)
+	RenderPageWithScript(w http.ResponseWriter, r *http.Request, status int, name string, data any, script string)
 	Resume(w http.ResponseWriter, r *http.Request, pendingID string,
 		finish func(ctx context.Context, appData []byte) (userID string, err error))
 }
