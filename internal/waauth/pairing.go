@@ -535,6 +535,15 @@ func (u *Upstream) servePhone(w http.ResponseWriter, r *http.Request) {
 
 	u.mu.Lock()
 	c := s.client
+	// Same number, code still held by the slot: show it again. No request to
+	// WhatsApp, so no quota or cooldown is spent.
+	if s.state == statePairing && s.phoneCode != "" && s.phoneCodeKey == u.phoneKey(phone) {
+		u.mu.Unlock()
+		u.redirectPair(w, r, s)
+
+		return
+	}
+
 	status, msg, reason := u.phoneGateLocked(s, phone)
 	u.mu.Unlock()
 
@@ -567,6 +576,7 @@ func (u *Upstream) servePhone(w http.ResponseWriter, r *http.Request) {
 	u.mu.Lock()
 	if s.client == c {
 		s.phoneCode = code
+		s.phoneCodeKey = u.phoneKey(phone)
 	}
 	u.mu.Unlock()
 

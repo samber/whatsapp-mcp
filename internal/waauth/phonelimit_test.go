@@ -240,3 +240,36 @@ func TestPhone_NumberNeverLoggedOrEchoed(t *testing.T) {
 		}
 	}
 }
+
+// TestPhone_SameNumberSamePageShowsCodeAgain: asking again for the number
+// whose code the page already holds redirects to that code. WhatsApp is not
+// asked a second time and no refusal is counted.
+func TestPhone_SameNumberSamePageShowsCodeAgain(t *testing.T) {
+	t.Parallel()
+
+	h := phoneHarness(t)
+	number := phoneNumber(11)
+
+	b, pair, f := h.pairPage()
+	form := with(stepForm(t, pair), fieldPhone, number)
+
+	if a := b.Post(pathPhone, form); a.Status != http.StatusSeeOther {
+		t.Fatalf("first code = %d, want 303", a.Status)
+	}
+
+	if a := b.Post(pathPhone, form); a.Status != http.StatusSeeOther {
+		t.Errorf("same number again = %d, want 303: %s", a.Status, a.Body)
+	}
+
+	f.mu.Lock()
+	calls := len(f.phones)
+	f.mu.Unlock()
+
+	if calls != 1 {
+		t.Errorf("PairPhone called %d times, want 1", calls)
+	}
+
+	if got := h.refusals(); len(got) != 0 {
+		t.Errorf("refusal hook = %v, want none", got)
+	}
+}

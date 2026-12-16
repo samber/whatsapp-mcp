@@ -195,10 +195,13 @@ type slot struct {
 	qr    string
 	qrPNG []byte
 	// phoneCode is the linking code WhatsApp returned. A secret too.
-	phoneCode  string
-	phoneCodes int
-	starts     int
-	waitlisted int
+	phoneCode string
+	// phoneCodeKey is phoneKey of the number phoneCode was issued for, so a
+	// repeated request for that number shows the same code again.
+	phoneCodeKey [sha256.Size]byte
+	phoneCodes   int
+	starts       int
+	waitlisted   int
 }
 
 // Upstream is the WhatsApp pairing upstream of the authorization server.
