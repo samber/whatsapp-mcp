@@ -342,6 +342,7 @@ func (s *Store) forgetTouch(id string) {
 // (deleteChildRows).
 var deleteUserChildren = []string{
 	`DELETE FROM chat_anchors WHERE user_id = ?`,
+	`DELETE FROM group_names WHERE user_id = ?`,
 }
 
 // DeleteUser removes a user with every token the

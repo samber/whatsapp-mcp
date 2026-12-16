@@ -26,7 +26,7 @@
 - `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, `private_key_jwt`, consent, `AppStep` resume, token, revoke, bearer verifier. `Pending.AuthorizeURL()` replays the authorize request (kept identical to clevercloud-mcp). Reference: `internal/mcpauth/README.md`. `conformance/`: shared behavioral suite.
 - `internal/msgbuf`: in-memory retention buffer, only home of message text, names, titles. Per-chat window, per-user caps (`MaxMessagesPerUser` 2000, `MaxBytesPerUser` 2 MiB, `MaxChatsPerUser` 500), sweep every minute.
 - `internal/obs`: Prometheus metrics, namespace `whatsapp_mcp`; `msgbuf.go` registers `msgbuf_*` gauges and counters.
-- `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
+- `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, `group_names`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
   - `whatsmeow.go`: whatsmeow `sqlstore` container on second `*sql.DB` over same file.
   - `anchors.go`: atomic, never-regressing anchor upsert. `users.scopes`: space-separated `read` `write`, empty until the permission page; migration 004 gave existing users both.
   - `Open` refuses database recording migration this binary does not embed (`ErrUnknownMigration`); never delete such file.
