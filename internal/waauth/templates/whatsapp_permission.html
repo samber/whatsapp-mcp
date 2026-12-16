@@ -12,14 +12,11 @@ page. No script: the page CSP allows none.
 <form class="actions confirm" method="post" action="/oauth/whatsapp/permission">
 <input type="hidden" name="id" value="{{.Data.ID}}">
 <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-<fieldset>
-<legend>Your assistant may</legend>
-<p><label><input type="radio" name="scope" value="read" checked> Read only: read your chats, contacts and groups.</label></p>
-<p><label><input type="radio" name="scope" value="write"{{if not .Data.CanWrite}} disabled{{end}}> Read and write: also send messages from your account.</label></p>
+<fieldset class="choices">
+<legend class="label">Your assistant may</legend>
+<label class="choice"><input type="radio" name="scope" value="read" checked><span class="choice-text"><strong>Read only</strong><span>Read your chats, contacts and groups.</span></span></label>
+<label class="choice"><input type="radio" name="scope" value="write"{{if not .Data.CanWrite}} disabled{{end}}><span class="choice-text"><strong>Read and write</strong><span>Also send messages from your account.{{if not .Data.CanWrite}} Not available for your account yet.{{end}}</span></span></label>
 </fieldset>
-{{- if not .Data.CanWrite}}
-<p class="note">Read and write is not available for your account yet.</p>
-{{- end}}
 {{- with .Data.ScopeError}}
 <p class="message" role="alert">{{.}}</p>
 {{- end}}
