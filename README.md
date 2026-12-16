@@ -13,6 +13,8 @@
 
 `whatsapp-mcp` is a **remote** [MCP](https://modelcontextprotocol.io) server. One instance serves many WhatsApp accounts, each isolated from the others. See the [website](https://whatsapp-mcp.samber.dev) to join.
 
+<img width="1904" height="640" alt="image" src="https://github.com/user-attachments/assets/573a8caf-5088-4e94-86a5-241043f47148" />
+
 This is an independent open source project, not affiliated with or endorsed by WhatsApp or Meta. "WhatsApp" is a trademark of its owner.
 
 ## ⚠️ Read this first
