@@ -98,7 +98,7 @@ func TestPhone_PerNumberCooldown(t *testing.T) {
 
 	// Another page, same number, still in the cooldown.
 	a, f := h.requestCode(" " + number[:3] + " " + number[3:])
-	if a.Status != http.StatusTooManyRequests || !strings.Contains(a.Body, "already sent") {
+	if a.Status != http.StatusTooManyRequests || !strings.Contains(a.Body, "already requested") {
 		t.Errorf("same number in its cooldown = %d, want 429: %s", a.Status, a.Body)
 	}
 
@@ -128,6 +128,44 @@ func TestPhone_PerNumberCooldown(t *testing.T) {
 
 	if got := h.refusals(); !slices.Equal(got, []string{PhoneRefusedCooldown, PhoneRefusedCooldown}) {
 		t.Errorf("refusal hook = %v, want two %s", got, PhoneRefusedCooldown)
+	}
+}
+
+// TestPhone_CooldownMessageSaysHowLong: the refusal page tells how long to
+// wait, in seconds under a minute and in whole minutes (rounded up) above.
+func TestPhone_CooldownMessageSaysHowLong(t *testing.T) {
+	t.Parallel()
+
+	h := phoneHarness(t)
+	number := phoneNumber(9)
+
+	if a, _ := h.requestCode(number); a.Status != http.StatusSeeOther {
+		t.Fatalf("first code = %d, want 303", a.Status)
+	}
+
+	// Cumulative steps through the 180 s cooldown: 180, 150, 90, 60, 31, 1 s left.
+	cases := []struct {
+		step time.Duration
+		want string
+	}{
+		{0, "in 3 minutes"},
+		{30 * time.Second, "in 3 minutes"},
+		{60 * time.Second, "in 2 minutes"},
+		{30 * time.Second, "in 60 seconds"},
+		{29 * time.Second, "in 31 seconds"},
+		{30 * time.Second, "in 1 second."},
+	}
+
+	var elapsed time.Duration
+
+	for _, c := range cases {
+		h.clock.advance(c.step)
+		elapsed += c.step
+
+		a, _ := h.requestCode(number)
+		if a.Status != http.StatusTooManyRequests || !strings.Contains(a.Body, c.want) {
+			t.Errorf("after %s = %d, want 429 with %q: %s", elapsed, a.Status, c.want, a.Body)
+		}
 	}
 }
 

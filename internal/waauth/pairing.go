@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -51,6 +52,8 @@ const (
 	maxPhoneCooldowns = 10000
 	// phoneKeyBytes is the HMAC-SHA256 key size of phoneSecret.
 	phoneKeyBytes = 32
+	// secondsPerMinute splits the cooldown wait between seconds and minutes.
+	secondsPerMinute = 60
 
 	// PhoneRefusedRate is the reason of a linking-code request refused by a
 	// rate limit; the three reasons go to Deps.PhoneCodeRefused for the metric.
@@ -62,8 +65,11 @@ const (
 
 	msgPhoneNotReady  = "The connection is not ready yet. Wait a few seconds, then try again."
 	msgPhoneSlotSpent = "No more codes for this page. Scan the QR code, or start again from your assistant."
-	msgPhoneCooldown  = "A code was already sent to this number a few minutes ago. Use it, wait, or scan the QR code."
-	msgPhoneRate      = "Too many codes were asked for in the last minute. Try again in a minute, or scan the QR code."
+	// msgPhoneCooldownFormat takes the wait from cooldownWait. It says
+	// "requested", not "sent": the cooldown also holds after a request that
+	// got no code.
+	msgPhoneCooldownFormat = "A code was already requested for this number. Use it, scan the QR code, or ask again in %s."
+	msgPhoneRate           = "Too many codes were asked for in the last minute. Try again in a minute, or scan the QR code."
 )
 
 // phonePattern is an E.164 number once spaces and dashes are removed: a
@@ -581,7 +587,7 @@ func (u *Upstream) phoneGateLocked(s *slot, phone string) (status int, msg, reas
 	case s.phoneCodes >= maxPhoneCodesPerSlot:
 		return http.StatusTooManyRequests, msgPhoneSlotSpent, ""
 	case u.cooledLocked(key, now):
-		return http.StatusTooManyRequests, msgPhoneCooldown, PhoneRefusedCooldown
+		return http.StatusTooManyRequests, fmt.Sprintf(msgPhoneCooldownFormat, cooldownWait(u.phoneCooldowns[key].Sub(now))), PhoneRefusedCooldown
 	case !u.phoneCodes.AllowN(now, 1):
 		return http.StatusTooManyRequests, msgPhoneRate, PhoneRefusedRate
 	case !u.recordCooldownLocked(key, now):
@@ -610,6 +616,18 @@ func (u *Upstream) phoneKey(number string) [sha256.Size]byte {
 func (u *Upstream) cooledLocked(key [sha256.Size]byte, now time.Time) bool {
 	until, ok := u.phoneCooldowns[key]
 	return ok && now.Before(until)
+}
+
+// cooldownWait words the time left in a cooldown: whole seconds up to a
+// minute, whole minutes rounded up above, so the page never promises a
+// shorter wait than the real one.
+func cooldownWait(left time.Duration) string {
+	secs := int(math.Ceil(left.Seconds()))
+	if secs > secondsPerMinute {
+		return plural((secs+secondsPerMinute-1)/secondsPerMinute, "minute")
+	}
+
+	return plural(max(secs, 1), "second")
 }
 
 // recordCooldownLocked starts key's cooldown at now; false when the map is
