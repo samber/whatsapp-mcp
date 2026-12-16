@@ -1,6 +1,6 @@
 # WhatsApp MCP
 
-> Connect Claude or ChatGPT to your own WhatsApp. Your assistant can list your chats, read recent messages of a chat, look up contacts and groups and, when sending is enabled, send text messages on your behalf.
+> Connect ChatGPT or Claude to your own WhatsApp. Your assistant can list your chats, read recent messages of a chat, look up contacts and groups and, when sending is enabled, send text messages on your behalf.
 
 [![tag](https://img.shields.io/github/tag/samber/whatsapp-mcp.svg)](https://github.com/samber/whatsapp-mcp/releases)
 ![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.26-%23007d9c)
