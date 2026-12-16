@@ -140,18 +140,18 @@ func (u *Upstream) serveLink(w http.ResponseWriter, r *http.Request) {
 	case reserveCap:
 		u.log.WarnContext(r.Context(), "waauth: pairing refused", slog.String("reason", "cap"))
 		w.Header().Set("Retry-After", retryAfterSeconds(capRetryAfter))
-		u.renderInfo(w, r, http.StatusTooManyRequests, pageBusy)
+		u.renderInfo(w, r, http.StatusTooManyRequests, withRetry(pageBusy, s.retryURL))
 
 		return
 	case reserveStarts:
-		u.renderInfo(w, r, http.StatusTooManyRequests, pageTooManyStarts)
+		u.renderInfo(w, r, http.StatusTooManyRequests, withRetry(pageTooManyStarts, s.retryURL))
 		return
 	case reserveOK:
 	}
 
 	if err := u.startPairing(r.Context(), s); err != nil {
 		u.log.WarnContext(r.Context(), "waauth: pairing did not start", slog.String("error_type", logerr.Type(err)))
-		u.renderInfo(w, r, http.StatusBadGateway, pageStartFailed)
+		u.renderInfo(w, r, http.StatusBadGateway, withRetry(pageStartFailed, s.retryURL))
 
 		return
 	}

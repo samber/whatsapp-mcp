@@ -43,6 +43,27 @@ type infoPage struct {
 	status  int
 	Title   string
 	Message string
+	// RetryURL, when set, adds a button that replays the client's authorization
+	// request, so the user restarts the sign-in without going back to the assistant.
+	RetryURL string
+	// RetryLabel is the button's text; read only when RetryURL is set.
+	RetryLabel string
+}
+
+// retryLabel names the button of a refusal the user can fix by starting again.
+const retryLabel = "Start the pairing again"
+
+// withRetry returns a copy of pg that offers to start the sign-in again at
+// url. An empty url (a step built without an authorization request) keeps pg.
+func withRetry(pg *infoPage, url string) *infoPage {
+	if url == "" {
+		return pg
+	}
+
+	c := *pg
+	c.RetryURL, c.RetryLabel = url, retryLabel
+
+	return &c
 }
 
 var (
