@@ -510,12 +510,11 @@ a.brand:hover {
   }
 }
 
-/* Risk confirmation row: the checkbox sentence gets the wide column, so it
-   wraps to two lines next to a narrower Continue button. */
+/* Risk confirmation: the checkbox sentence sits on its own line and the
+   Continue button below it, at every width. */
 @media (min-width: 30rem) {
   .actions.confirm {
-    grid-template-columns: 1fr 7rem;
-    align-items: center;
+    grid-template-columns: 1fr;
   }
 }
 
