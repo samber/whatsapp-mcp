@@ -188,13 +188,7 @@ func TestPermission_ConcurrentAnswersClaimOnce(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for range answers {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
-			h.choose(b, perm, valueWrite)
-		}()
+		wg.Go(func() { h.choose(b, perm, valueWrite) })
 	}
 
 	wg.Wait()
