@@ -474,3 +474,77 @@ func (s *Store) InactiveUsers(ctx context.Context, before time.Time) ([]User, er
 
 	return users, nil
 }
+
+const (
+	// ScopeRead lets the assistant read chats, contacts and groups.
+	ScopeRead = "read"
+	// ScopeWrite lets the assistant send messages. The server's read-only
+	// mode and allowlist still apply on top of it.
+	ScopeWrite = "write"
+	// scopeSeparator splits the stored scopes, as in an OAuth scope string.
+	scopeSeparator = " "
+)
+
+// ErrUnknownScope refuses a scope other than ScopeRead and ScopeWrite.
+var ErrUnknownScope = errors.New("store: unknown scope")
+
+// SetScopes records what the user allowed, replacing any earlier choice. Each
+// scope must be ScopeRead or ScopeWrite; duplicates collapse and the order is
+// fixed. An empty list allows nothing. It returns ErrNotFound for an unknown
+// id and ErrUnknownScope for any other scope.
+func (s *Store) SetScopes(ctx context.Context, userID string, scopes []string) error {
+	var read, write bool
+
+	for _, sc := range scopes {
+		switch sc {
+		case ScopeRead:
+			read = true
+		case ScopeWrite:
+			write = true
+		default:
+			return ErrUnknownScope
+		}
+	}
+
+	var kept []string
+	if read {
+		kept = append(kept, ScopeRead)
+	}
+
+	if write {
+		kept = append(kept, ScopeWrite)
+	}
+
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET scopes = ? WHERE id = ?`, strings.Join(kept, scopeSeparator), userID)
+	if err != nil {
+		return fmt.Errorf("store: set scopes: %w", err)
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: set scopes: %w", err)
+	}
+
+	if n == 0 {
+		return ErrNotFound
+	}
+
+	return nil
+}
+
+// Scopes returns what the user allowed (see SetScopes): nil until the choice
+// is saved. It returns ErrNotFound for an unknown id.
+func (s *Store) Scopes(ctx context.Context, userID string) ([]string, error) {
+	var raw string
+
+	err := s.db.QueryRowContext(ctx, `SELECT scopes FROM users WHERE id = ?`, userID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("store: scopes: %w", err)
+	}
+
+	return strings.Fields(raw), nil
+}
