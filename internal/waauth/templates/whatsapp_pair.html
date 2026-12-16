@@ -34,7 +34,10 @@ URL or on disk.
 {{- with .Data.QR}}
 <p><img class="qr" src="{{.}}" alt="QR code to scan with WhatsApp"></p>
 {{- else}}
-<p class="next" role="status">Preparing the code. This page reloads in a few seconds.</p>
+<div class="qr-loading" role="status">
+<span class="spinner" aria-hidden="true"></span>
+<p class="next">Preparing the code. This page reloads in a few seconds.</p>
+</div>
 {{- end}}
 {{- with .Data.PhoneCode}}
 <p>Or, on your phone, choose Link with phone number instead and enter this code: <strong>{{.}}</strong></p>

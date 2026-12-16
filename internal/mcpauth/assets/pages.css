@@ -520,6 +520,46 @@ a.brand:hover {
   image-rendering: pixelated;
 }
 
+/* Stands in for the QR code until WhatsApp issues the first one: same width
+   and a square box, so the page does not jump when the image arrives. */
+.qr-loading {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  width: min(100%, 14rem);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  padding: var(--space-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: 0.75rem;
+  text-align: center;
+}
+
+.qr-loading .next {
+  margin: 0;
+}
+
+.spinner {
+  width: 2rem;
+  height: 2rem;
+  border: 3px solid var(--line-strong);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .note,
 .next {
   color: var(--muted);
