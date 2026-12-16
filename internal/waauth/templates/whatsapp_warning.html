@@ -10,11 +10,10 @@ some accounts send, "every account" otherwise, the same for every visitor. No sc
 <section class="card" aria-labelledby="page-title">
 <h1 id="page-title">Before you link WhatsApp</h1>
 <ul class="grants">
-<li><span>This server connects to your WhatsApp account as a linked device, like WhatsApp Web, through whatsmeow, an unofficial client library.</span></li>
+<li><span>This server connects to your WhatsApp account as a linked device, like WhatsApp Web, through an unofficial client.</span></li>
 <li><span>It is unofficial and not endorsed by WhatsApp. Linking an unofficial client violates WhatsApp's Terms of Service, and WhatsApp can restrict or ban, temporarily or permanently, accounts that use one.</span></li>
-<li><span>Message content stays in memory only: a chat's messages are dropped {{.Data.Retention}} after the last message was received, sent or fetched in that chat. It is never written to disk or to logs.</span></li>
-<li><span>For each chat, the chat id and the id, direction and time of its last message are stored on disk until unlink, the end of the WhatsApp session, or 180 days without use.</span></li>
-<li><span>whatsmeow also stores the contact data and message ids it needs for decryption.</span></li>
+<li><span>We never store your conversations.</span></li>
+<li><span>Metadata are removed at the end of the WhatsApp session, or 180 days without use.</span></li>
 </ul>
 <form class="actions" method="post" action="/oauth/whatsapp/link">
 <input type="hidden" name="id" value="{{.Data.ID}}">

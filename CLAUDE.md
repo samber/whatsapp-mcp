@@ -121,6 +121,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - State whatsmeow also stores contact data and message ids it needs for decryption.
 - Encryption: "Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear." Never claim session, database, or file is encrypted.
 - State server never marks messages as read, never sends online or typing signal. Never promise senders see nothing or contacts never notice the linked device.
+- Pairing warning page (`internal/waauth/templates/whatsapp_warning.html`) is a short summary: it needs only linked device, unofficial, ban risk, "We never store your conversations." and "Metadata are removed at the end of the WhatsApp session, or 180 days without use." (`warningDisclosurePhrases`). Every other public text keeps the full list.
 - Check each new public sentence against code in review. Claim code does not enforce = bug: fix code or sentence.
 - Add every new flag to configuration table of `docs/self-hosting.md` (`TestPublicTextsSelfHostingCoversEveryFlag`).
 

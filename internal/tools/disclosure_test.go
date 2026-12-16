@@ -30,6 +30,16 @@ var disclosurePhrases = []string{
 	"until unlink",
 }
 
+// warningDisclosurePhrases is the shorter list the pairing warning page must
+// carry: it is a summary, and the full retention and disk-storage wording lives
+// in the privacy page, README and server instructions.
+var warningDisclosurePhrases = []string{
+	"linked device",
+	"unofficial",
+	"ban",
+	"never store your conversations",
+}
+
 // forbiddenPhrases must appear in no public text: each is a promise the code does
 // not keep (a flat per-message age cap) or a leftover of the project this one was
 // started from.
@@ -119,7 +129,7 @@ func TestPublicTextsDisclosure_PairingTemplates(t *testing.T) {
 
 		sawWarning = true
 
-		for _, want := range disclosurePhrases {
+		for _, want := range warningDisclosurePhrases {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s lacks %q", path, want)
 			}

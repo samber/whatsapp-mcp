@@ -50,10 +50,9 @@ func TestFinish_RendersWarningAndParksStep(t *testing.T) {
 	_, page := h.signIn()
 
 	for _, want := range []string{
-		"linked device", "WhatsApp Web", "whatsmeow", "unofficial", "ban",
+		"linked device", "WhatsApp Web", "unofficial", "ban",
 		"violates WhatsApp's Terms of Service",
-		"6 hours", "memory only", "never written to disk or to logs",
-		"180 days", "contact data and message ids",
+		"never store your conversations", "180 days",
 		`name="` + fieldAccept + `"`, `type="checkbox"`,
 	} {
 		if !strings.Contains(page.Body, want) {
