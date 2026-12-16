@@ -20,9 +20,9 @@ const (
 	iconViewBox = "0 0 32 32"
 )
 
-// iconPalette is the only set of fills the mark may use: navy, amber and white.
+// iconPalette is the only set of colors the mark may use: green, dark green and white.
 // It keeps the mark flat and consistent with the site's brand.
-var iconPalette = map[string]bool{"#1d2b53": true, "#f6a823": true, "#ffffff": true}
+var iconPalette = map[string]bool{"#25d366": true, "#075e54": true, "#ffffff": true}
 
 // hexColor matches every hex color literal in the SVG source.
 var hexColor = regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b`)
