@@ -1,0 +1,845 @@
+package securestore_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"go.mau.fi/whatsmeow/proto/waAdv"
+	wastore "go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/util/keys"
+
+	"github.com/samber/whatsapp-mcp/internal/crypto"
+	"github.com/samber/whatsapp-mcp/internal/store"
+	"github.com/samber/whatsapp-mcp/internal/wa/securestore"
+)
+
+const (
+	// testDeviceUser is the device's account number: a fictional number in the reserved 555 range.
+	testDeviceUser = "15555550100"
+	// testDeviceID is the linked-device index whatsmeow appends to the account JID.
+	testDeviceID = 7
+	// testPeer is a contact's Signal address user (a reserved 555 number).
+	testPeer = "15555550111"
+	// testPeerLID is the same contact's LID user.
+	testPeerLID = "99990000111"
+	// testGroup is a group chat id for sender keys.
+	testGroup = "120363000000000001@g.us"
+	// signatureLen and keyLen match the CHECK constraints of whatsmeow_device.
+	signatureLen = 64
+	keyLen       = 32
+)
+
+// TestMain signs once before any parallel test: libsignal sets its global
+// logger lazily on the first signature without a lock, so the first
+// concurrent NewDevice calls race on it.
+func TestMain(m *testing.M) {
+	keys.NewKeyPair().CreateSignedPreKey(1)
+	os.Exit(m.Run())
+}
+
+// testKeyring parses a keyring of the given ids, each with a fresh random key,
+// in order (the first is active).
+func testKeyring(t *testing.T, entries ...string) *crypto.Keyring {
+	t.Helper()
+
+	kr, err := crypto.ParseKeyring(strings.Join(entries, ","))
+	if err != nil {
+		t.Fatalf("ParseKeyring: %v", err)
+	}
+
+	return kr
+}
+
+// newKey returns a random keyring entry.
+func newKey(t *testing.T) string {
+	t.Helper()
+
+	entry, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+
+	return entry
+}
+
+// openInner opens a fresh database and returns whatsmeow's unwrapped container
+// on it, plus the file path.
+func openInner(t *testing.T) (*sqlstore.Container, string) {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+
+	st, err := store.OpenWithLogger(context.Background(), path, testKeyring(t, newKey(t)), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("store.Close: %v", err)
+		}
+	})
+
+	c, err := st.WhatsmeowContainer(nil)
+	if err != nil {
+		t.Fatalf("WhatsmeowContainer: %v", err)
+	}
+
+	return c, path
+}
+
+func deviceJID() types.JID {
+	return types.JID{User: testDeviceUser, Device: testDeviceID, Server: types.DefaultUserServer}
+}
+
+// saveNewDevice creates and saves a device through c, as pairing does.
+func saveNewDevice(t *testing.T, c interface{ NewDevice() *wastore.Device }) *wastore.Device {
+	t.Helper()
+
+	dev := c.NewDevice()
+	jid := deviceJID()
+	dev.ID = &jid
+	dev.Account = &waAdv.ADVSignedDeviceIdentity{
+		Details:             []byte("details"),
+		AccountSignature:    make([]byte, signatureLen),
+		AccountSignatureKey: make([]byte, keyLen),
+		DeviceSignature:     make([]byte, signatureLen),
+	}
+
+	if err := dev.Save(context.Background()); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	return dev
+}
+
+// wrappedDevice opens a database and returns a saved device whose stores go
+// through the wrapper, with the wrapper's container and the file path.
+func wrappedDevice(t *testing.T, kr *crypto.Keyring) (*wastore.Device, *securestore.Container, string) {
+	t.Helper()
+
+	inner, path := openInner(t)
+	c := securestore.WrapContainer(inner, kr)
+
+	return saveNewDevice(t, c), c, path
+}
+
+// readDBFile reads the database file's bytes.
+func readDBFile(path string) ([]byte, error) {
+	return os.ReadFile(filepath.Clean(path))
+}
+
+// rawColumn reads every non-NULL value of table.column with a plain SQLite
+// reader, bypassing whatsmeow and the wrapper.
+func rawColumn(t *testing.T, path, table, column string) [][]byte {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		t.Fatalf("open raw: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	rows, err := db.QueryContext(context.Background(), fmt.Sprintf("SELECT %s FROM %s WHERE %s IS NOT NULL", column, table, column))
+	if err != nil {
+		t.Fatalf("raw select %s.%s: %v", table, column, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out [][]byte
+
+	for rows.Next() {
+		var v []byte
+		if err := rows.Scan(&v); err != nil {
+			t.Fatalf("raw scan: %v", err)
+		}
+
+		out = append(out, v)
+	}
+
+	if err := rows.Err(); err != nil {
+		t.Fatalf("raw rows: %v", err)
+	}
+
+	return out
+}
+
+// rawExec runs a statement on the file with a plain SQLite writer.
+func rawExec(t *testing.T, path, query string, args ...any) {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatalf("open raw: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	if _, err := db.ExecContext(context.Background(), query, args...); err != nil {
+		t.Fatalf("raw exec: %v", err)
+	}
+}
+
+// assertSealed checks every stored value of table.column opens with kr under
+// that table and column and none equals a plaintext.
+func assertSealed(t *testing.T, kr *crypto.Keyring, path, table, column string, plaintexts ...[]byte) {
+	t.Helper()
+
+	values := rawColumn(t, path, table, column)
+	if len(values) == 0 {
+		t.Fatalf("%s.%s: no stored value", table, column)
+	}
+
+	for _, v := range values {
+		for _, p := range plaintexts {
+			if len(p) > 0 && bytes.Contains(v, p) {
+				t.Errorf("%s.%s holds a plaintext", table, column)
+			}
+		}
+
+		if _, err := kr.DecryptBlob(v, table, column); err != nil {
+			t.Errorf("%s.%s: stored value does not open under its own table and column: %v", table, column, err)
+		}
+	}
+}
+
+func TestSecureStore_SessionRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, _, path := wrappedDevice(t, kr)
+
+	one, two, empty := []byte("ratchet one"), []byte("ratchet two"), []byte{}
+	if err := dev.Sessions.PutSession(ctx, testPeer+":0", one); err != nil {
+		t.Fatalf("PutSession: %v", err)
+	}
+
+	if err := dev.Sessions.PutManySessions(ctx, map[string][]byte{testPeer + ":1": two, testPeer + ":2": empty}); err != nil {
+		t.Fatalf("PutManySessions: %v", err)
+	}
+
+	got, err := dev.Sessions.GetSession(ctx, testPeer+":0")
+	if err != nil || !bytes.Equal(got, one) {
+		t.Fatalf("GetSession = %q, %v; want %q", got, err, one)
+	}
+
+	checkManySessions(t, dev, one, two)
+
+	if has, err := dev.Sessions.HasSession(ctx, testPeer+":1"); err != nil || !has {
+		t.Errorf("HasSession = %t, %v", has, err)
+	}
+
+	assertSealed(t, kr, path, "whatsmeow_sessions", "session", one, two)
+}
+
+// checkManySessions reads back the sessions the round-trip test stored at
+// :0 (one), :1 (two) and :2 (empty), plus the missing :9.
+func checkManySessions(t *testing.T, dev *wastore.Device, one, two []byte) {
+	t.Helper()
+
+	many, err := dev.Sessions.GetManySessions(context.Background(), []string{testPeer + ":0", testPeer + ":1", testPeer + ":2", testPeer + ":9"})
+	if err != nil {
+		t.Fatalf("GetManySessions: %v", err)
+	}
+
+	if !bytes.Equal(many[testPeer+":0"], one) || !bytes.Equal(many[testPeer+":1"], two) {
+		t.Errorf("GetManySessions = %q", many)
+	}
+
+	if v, ok := many[testPeer+":2"]; !ok || v == nil || len(v) != 0 {
+		t.Errorf("stored empty session = %q (present %t), want empty, not nil", v, ok)
+	}
+
+	if v, ok := many[testPeer+":9"]; !ok || v != nil {
+		t.Errorf("missing session = %q (present %t), want nil entry", v, ok)
+	}
+}
+
+func TestSecureStore_SenderKeyRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, _, path := wrappedDevice(t, kr)
+
+	key := []byte("group chain key")
+	if err := dev.SenderKeys.PutSenderKey(ctx, testGroup, testPeer+":0", key); err != nil {
+		t.Fatalf("PutSenderKey: %v", err)
+	}
+
+	got, err := dev.SenderKeys.GetSenderKey(ctx, testGroup, testPeer+":0")
+	if err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("GetSenderKey = %q, %v", got, err)
+	}
+
+	assertSealed(t, kr, path, "whatsmeow_sender_keys", "sender_key", key)
+}
+
+func sameSyncKey(a, b wastore.AppStateSyncKey) bool {
+	return bytes.Equal(a.Data, b.Data) && bytes.Equal(a.Fingerprint, b.Fingerprint) && a.Timestamp == b.Timestamp
+}
+
+func TestSecureStore_AppStateSyncKeyRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, _, path := wrappedDevice(t, kr)
+
+	older := wastore.AppStateSyncKey{Data: []byte("older sync key"), Fingerprint: []byte("fp1"), Timestamp: 1}
+	newer := wastore.AppStateSyncKey{Data: []byte("newer sync key"), Fingerprint: []byte("fp2"), Timestamp: 2}
+
+	if err := dev.AppStateKeys.PutAppStateSyncKey(ctx, []byte("id-1"), older); err != nil {
+		t.Fatalf("PutAppStateSyncKey: %v", err)
+	}
+
+	if err := dev.AppStateKeys.PutAppStateSyncKey(ctx, []byte("id-2"), newer); err != nil {
+		t.Fatalf("PutAppStateSyncKey: %v", err)
+	}
+
+	got, err := dev.AppStateKeys.GetAppStateSyncKey(ctx, []byte("id-1"))
+	if err != nil || got == nil || !sameSyncKey(*got, older) {
+		t.Fatalf("GetAppStateSyncKey = %+v, %v", got, err)
+	}
+
+	all, err := dev.AppStateKeys.GetAllAppStateSyncKeys(ctx)
+	if err != nil || len(all) != 2 || !sameSyncKey(*all[0], newer) || !sameSyncKey(*all[1], older) {
+		t.Fatalf("GetAllAppStateSyncKeys = %+v, %v", all, err)
+	}
+
+	if id, err := dev.AppStateKeys.GetLatestAppStateSyncKeyID(ctx); err != nil || string(id) != "id-2" {
+		t.Errorf("GetLatestAppStateSyncKeyID = %q, %v", id, err)
+	}
+
+	assertSealed(t, kr, path, "whatsmeow_app_state_sync_keys", "key_data", older.Data, newer.Data)
+}
+
+func TestSecureStore_MessageSecretRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, _, path := wrappedDevice(t, kr)
+
+	chat := types.NewJID(testPeer, types.DefaultUserServer)
+	one, two := []byte("message secret one"), []byte("message secret two")
+
+	if err := dev.MsgSecrets.PutMessageSecret(ctx, chat, chat, "MSG1", one); err != nil {
+		t.Fatalf("PutMessageSecret: %v", err)
+	}
+
+	if err := dev.MsgSecrets.PutMessageSecrets(ctx, []wastore.MessageSecretInsert{
+		{Chat: chat, Sender: chat, ID: "MSG2", Secret: two},
+		{Chat: chat, Sender: chat, ID: "SKIPPED", Secret: nil},
+	}); err != nil {
+		t.Fatalf("PutMessageSecrets: %v", err)
+	}
+
+	for id, want := range map[types.MessageID][]byte{"MSG1": one, "MSG2": two} {
+		got, sender, err := dev.MsgSecrets.GetMessageSecret(ctx, chat, chat, id)
+		if err != nil || !bytes.Equal(got, want) || sender != chat {
+			t.Errorf("GetMessageSecret(%s) = %q, %v, %v", id, got, sender, err)
+		}
+	}
+
+	if got, _, err := dev.MsgSecrets.GetMessageSecret(ctx, chat, chat, "SKIPPED"); err != nil || got != nil {
+		t.Errorf("an empty secret in a batch is skipped as whatsmeow does: got %q, %v", got, err)
+	}
+
+	assertSealed(t, kr, path, "whatsmeow_message_secrets", "key", one, two)
+}
+
+func TestSecureStore_PrivacyTokenRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, _, path := wrappedDevice(t, kr)
+
+	peer := types.NewJID(testPeer, types.DefaultUserServer)
+	other := types.NewJID(testPeerLID, types.DefaultUserServer)
+	ts := time.Unix(1_700_000_000, 0)
+	tok := []byte("privacy token")
+	tok2 := []byte("second token")
+
+	if err := dev.PrivacyTokens.PutPrivacyTokens(ctx,
+		wastore.PrivacyToken{User: peer, Token: tok, Timestamp: ts},
+		wastore.PrivacyToken{User: other, Token: tok2, Timestamp: ts, SenderTimestamp: ts}); err != nil {
+		t.Fatalf("PutPrivacyTokens: %v", err)
+	}
+
+	got, err := dev.PrivacyTokens.GetPrivacyToken(ctx, peer)
+	if err != nil || got == nil || !bytes.Equal(got.Token, tok) || !got.Timestamp.Equal(ts) || got.User != peer {
+		t.Fatalf("GetPrivacyToken = %+v, %v", got, err)
+	}
+
+	got, err = dev.PrivacyTokens.GetPrivacyToken(ctx, other)
+	if err != nil || got == nil || !bytes.Equal(got.Token, tok2) || !got.SenderTimestamp.Equal(ts) {
+		t.Fatalf("GetPrivacyToken(other) = %+v, %v", got, err)
+	}
+
+	assertSealed(t, kr, path, "whatsmeow_privacy_tokens", "token", tok, tok2)
+}
+
+func TestSecureStore_NCTSaltRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, _, path := wrappedDevice(t, kr)
+
+	salt := []byte("nct salt value")
+	if err := dev.NCTSalt.PutNCTSalt(ctx, salt); err != nil {
+		t.Fatalf("PutNCTSalt: %v", err)
+	}
+
+	got, err := dev.NCTSalt.GetNCTSalt(ctx)
+	if err != nil || !bytes.Equal(got, salt) {
+		t.Fatalf("GetNCTSalt = %q, %v", got, err)
+	}
+
+	assertSealed(t, kr, path, "whatsmeow_nct_salt", "salt", salt)
+
+	if err := dev.NCTSalt.DeleteNCTSalt(ctx); err != nil {
+		t.Fatalf("DeleteNCTSalt: %v", err)
+	}
+
+	if got, err := dev.NCTSalt.GetNCTSalt(ctx); err != nil || got != nil {
+		t.Errorf("after delete: %q, %v", got, err)
+	}
+}
+
+func TestSecureStore_MissingRowReturnsNil(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dev, _, _ := wrappedDevice(t, testKeyring(t, newKey(t)))
+	peer := types.NewJID(testPeer, types.DefaultUserServer)
+
+	// Each read returns whether its result is empty (nil, or no entry).
+	reads := map[string]func() (bool, error){
+		"GetSession": func() (bool, error) { v, err := dev.Sessions.GetSession(ctx, "nobody:0"); return v == nil, err },
+		"GetSenderKey": func() (bool, error) {
+			v, err := dev.SenderKeys.GetSenderKey(ctx, testGroup, "nobody:0")
+			return v == nil, err
+		},
+		"GetAppStateSyncKey": func() (bool, error) {
+			v, err := dev.AppStateKeys.GetAppStateSyncKey(ctx, []byte("none"))
+			return v == nil, err
+		},
+		"GetAllAppStateSyncKeys": func() (bool, error) {
+			v, err := dev.AppStateKeys.GetAllAppStateSyncKeys(ctx)
+			return len(v) == 0, err
+		},
+		"GetMessageSecret": func() (bool, error) {
+			v, _, err := dev.MsgSecrets.GetMessageSecret(ctx, peer, peer, "none")
+			return v == nil, err
+		},
+		"GetPrivacyToken": func() (bool, error) {
+			v, err := dev.PrivacyTokens.GetPrivacyToken(ctx, peer)
+			return v == nil, err
+		},
+		"GetNCTSalt": func() (bool, error) { v, err := dev.NCTSalt.GetNCTSalt(ctx); return v == nil, err },
+		"GetManySessions(nil)": func() (bool, error) {
+			v, err := dev.Sessions.GetManySessions(ctx, nil)
+			return v == nil, err
+		},
+	}
+
+	for name, read := range reads {
+		if empty, err := read(); err != nil || !empty {
+			t.Errorf("%s: empty = %t, err = %v; want empty, nil", name, empty, err)
+		}
+	}
+}
+
+func TestSecureStore_PlaintextValueRefused(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	our := deviceJID().String()
+	peer := types.NewJID(testPeer, types.DefaultUserServer)
+	secret := []byte("plaintext-secret-bytes")
+
+	cases := []struct {
+		table, column string
+		insert        string
+		args          []any
+		read          func(*wastore.Device) error
+	}{
+		{
+			"whatsmeow_sessions", "session",
+			`INSERT INTO whatsmeow_sessions (our_jid, their_id, session) VALUES (?, ?, ?)`,
+			[]any{our, testPeer + ":0", secret},
+			func(d *wastore.Device) error { _, err := d.Sessions.GetSession(ctx, testPeer+":0"); return err },
+		},
+		{
+			"whatsmeow_sessions", "session",
+			`INSERT INTO whatsmeow_sessions (our_jid, their_id, session) VALUES (?, ?, ?)`,
+			[]any{our, testPeer + ":0", secret},
+			func(d *wastore.Device) error {
+				_, err := d.Sessions.GetManySessions(ctx, []string{testPeer + ":0"})
+				return err
+			},
+		},
+		{
+			"whatsmeow_sender_keys", "sender_key",
+			`INSERT INTO whatsmeow_sender_keys (our_jid, chat_id, sender_id, sender_key) VALUES (?, ?, ?, ?)`,
+			[]any{our, testGroup, testPeer + ":0", secret},
+			func(d *wastore.Device) error {
+				_, err := d.SenderKeys.GetSenderKey(ctx, testGroup, testPeer+":0")
+				return err
+			},
+		},
+		{
+			"whatsmeow_app_state_sync_keys", "key_data",
+			`INSERT INTO whatsmeow_app_state_sync_keys (jid, key_id, key_data, timestamp, fingerprint) VALUES (?, ?, ?, 1, x'00')`,
+			[]any{our, []byte("id"), secret},
+			func(d *wastore.Device) error {
+				_, err := d.AppStateKeys.GetAppStateSyncKey(ctx, []byte("id"))
+				return err
+			},
+		},
+		{
+			"whatsmeow_app_state_sync_keys", "key_data",
+			`INSERT INTO whatsmeow_app_state_sync_keys (jid, key_id, key_data, timestamp, fingerprint) VALUES (?, ?, ?, 1, x'00')`,
+			[]any{our, []byte("id"), secret},
+			func(d *wastore.Device) error { _, err := d.AppStateKeys.GetAllAppStateSyncKeys(ctx); return err },
+		},
+		{
+			"whatsmeow_message_secrets", "key",
+			`INSERT INTO whatsmeow_message_secrets (our_jid, chat_jid, sender_jid, message_id, key) VALUES (?, ?, ?, 'M', ?)`,
+			[]any{our, peer.String(), peer.String(), secret},
+			func(d *wastore.Device) error {
+				_, _, err := d.MsgSecrets.GetMessageSecret(ctx, peer, peer, "M")
+				return err
+			},
+		},
+		{
+			"whatsmeow_privacy_tokens", "token",
+			`INSERT INTO whatsmeow_privacy_tokens (our_jid, their_jid, token, timestamp) VALUES (?, ?, ?, 1)`,
+			[]any{our, peer.String(), secret},
+			func(d *wastore.Device) error { _, err := d.PrivacyTokens.GetPrivacyToken(ctx, peer); return err },
+		},
+		{
+			"whatsmeow_nct_salt", "salt",
+			`INSERT INTO whatsmeow_nct_salt (our_jid, salt) VALUES (?, ?)`,
+			[]any{our, secret},
+			func(d *wastore.Device) error { _, err := d.NCTSalt.GetNCTSalt(ctx); return err },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.table, func(t *testing.T) {
+			t.Parallel()
+
+			dev, _, path := wrappedDevice(t, testKeyring(t, newKey(t)))
+			rawExec(t, path, tc.insert, tc.args...)
+
+			err := tc.read(dev)
+			if !errors.Is(err, securestore.ErrUnreadable) {
+				t.Fatalf("err = %v, want ErrUnreadable", err)
+			}
+
+			msg := err.Error()
+			if !strings.Contains(msg, tc.table+"."+tc.column) {
+				t.Errorf("error %q does not name %s.%s", msg, tc.table, tc.column)
+			}
+
+			for _, leak := range []string{string(secret), testPeer, testDeviceUser} {
+				if strings.Contains(msg, leak) {
+					t.Errorf("error %q quotes a value or an address", msg)
+				}
+			}
+		})
+	}
+}
+
+func TestSecureStore_MigratePNToLIDStillDecrypts(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, _, _ := wrappedDevice(t, kr)
+
+	pn := types.NewJID(testPeer, types.DefaultUserServer)
+	lid := types.NewJID(testPeerLID, types.HiddenUserServer)
+	pnAddr := pn.SignalAddressUser() + ":0"
+	lidAddr := lid.SignalAddressUser() + ":0"
+	session, senderKey := []byte("ratchet before migration"), []byte("chain before migration")
+
+	if err := dev.Sessions.PutSession(ctx, pnAddr, session); err != nil {
+		t.Fatalf("PutSession: %v", err)
+	}
+
+	if err := dev.SenderKeys.PutSenderKey(ctx, testGroup, pnAddr, senderKey); err != nil {
+		t.Fatalf("PutSenderKey: %v", err)
+	}
+
+	if err := dev.Sessions.MigratePNToLID(ctx, pn, lid); err != nil {
+		t.Fatalf("MigratePNToLID: %v", err)
+	}
+
+	if got, err := dev.Sessions.GetSession(ctx, pnAddr); err != nil || got != nil {
+		t.Fatalf("phone-number session after migration = %q, %v; want moved", got, err)
+	}
+
+	if got, err := dev.Sessions.GetSession(ctx, lidAddr); err != nil || !bytes.Equal(got, session) {
+		t.Errorf("LID session = %q, %v; want the migrated value", got, err)
+	}
+
+	if got, err := dev.SenderKeys.GetSenderKey(ctx, testGroup, lidAddr); err != nil || !bytes.Equal(got, senderKey) {
+		t.Errorf("LID sender key = %q, %v; want the migrated value", got, err)
+	}
+}
+
+func TestSecureStore_ConcurrentReadWrite(t *testing.T) {
+	t.Parallel()
+
+	const (
+		workers = 8
+		rounds  = 20
+	)
+
+	ctx := context.Background()
+	dev, _, _ := wrappedDevice(t, testKeyring(t, newKey(t)))
+
+	var wg sync.WaitGroup
+
+	errs := make(chan error, workers)
+
+	for w := range workers {
+		wg.Go(func() {
+			for i := range rounds {
+				addr := fmt.Sprintf("%s:%d", testPeer, w)
+				want := fmt.Appendf(nil, "session %d/%d", w, i)
+
+				if err := dev.Sessions.PutSession(ctx, addr, want); err != nil {
+					errs <- err
+					return
+				}
+
+				got, err := dev.Sessions.GetSession(ctx, addr)
+				if err != nil || !bytes.Equal(got, want) {
+					errs <- fmt.Errorf("worker %d round %d: %q, %w", w, i, got, err)
+					return
+				}
+			}
+		})
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Error(err)
+	}
+}
+
+// assertWrapped fails unless every store of dev goes through the wrapper.
+func assertWrapped(t *testing.T, label string, dev *wastore.Device) {
+	t.Helper()
+
+	stores := map[string]any{
+		"Identities": dev.Identities, "Sessions": dev.Sessions, "PreKeys": dev.PreKeys,
+		"SenderKeys": dev.SenderKeys, "AppStateKeys": dev.AppStateKeys, "AppState": dev.AppState,
+		"Contacts": dev.Contacts, "ChatSettings": dev.ChatSettings, "MsgSecrets": dev.MsgSecrets,
+		"PrivacyTokens": dev.PrivacyTokens, "NCTSalt": dev.NCTSalt, "EventBuffer": dev.EventBuffer,
+	}
+	for name, s := range stores {
+		if _, ok := s.(*securestore.Store); !ok {
+			t.Errorf("%s: dev.%s is %T, want *securestore.Store", label, name, s)
+		}
+	}
+
+	if _, ok := dev.Container.(*securestore.Container); !ok {
+		t.Errorf("%s: dev.Container is %T, want *securestore.Container", label, dev.Container)
+	}
+
+	if dev.LIDs == nil {
+		t.Errorf("%s: dev.LIDs is nil", label)
+	}
+}
+
+func TestContainer_ReappliesWrapperAfterLoadAndSave(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	kr := testKeyring(t, newKey(t))
+	dev, c, _ := wrappedDevice(t, kr)
+
+	assertWrapped(t, "after first save", dev)
+
+	if err := dev.Save(ctx); err != nil {
+		t.Fatalf("second Save: %v", err)
+	}
+
+	assertWrapped(t, "after second save", dev)
+
+	got, err := c.GetDevice(ctx, deviceJID())
+	if err != nil || got == nil {
+		t.Fatalf("GetDevice = %v, %v", got, err)
+	}
+
+	assertWrapped(t, "GetDevice", got)
+
+	all, err := c.GetAllDevices(ctx)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("GetAllDevices = %v, %v", all, err)
+	}
+
+	assertWrapped(t, "GetAllDevices", all[0])
+
+	first, err := c.GetFirstDevice(ctx)
+	if err != nil {
+		t.Fatalf("GetFirstDevice: %v", err)
+	}
+
+	assertWrapped(t, "GetFirstDevice", first)
+
+	if missing, err := c.GetDevice(ctx, types.JID{User: "0", Server: types.DefaultUserServer}); err != nil || missing != nil {
+		t.Errorf("GetDevice(missing) = %v, %v; want nil, nil", missing, err)
+	}
+
+	// A device loaded without the wrapper (inner container) is wrapped by Apply.
+	inner, err := c.Container.GetDevice(ctx, deviceJID())
+	if err != nil || inner == nil {
+		t.Fatalf("inner GetDevice = %v, %v", inner, err)
+	}
+
+	if err := securestore.Apply(inner, kr); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	assertWrapped(t, "Apply", inner)
+
+	if err := securestore.Apply(inner, kr); err != nil {
+		t.Fatalf("second Apply: %v", err)
+	}
+
+	assertWrapped(t, "Apply twice", inner)
+}
+
+func TestContainer_NewDeviceUsesWrapper(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	inner, _ := openInner(t)
+	c := securestore.WrapContainer(inner, testKeyring(t, newKey(t)))
+
+	fresh, err := c.GetFirstDevice(ctx)
+	if err != nil {
+		t.Fatalf("GetFirstDevice: %v", err)
+	}
+
+	if _, ok := fresh.Container.(*securestore.Container); !ok || fresh.ID != nil {
+		t.Errorf("new device: Container %T, ID %v; want the wrapper and no id", fresh.Container, fresh.ID)
+	}
+
+	if err := securestore.Apply(&wastore.Device{}, testKeyring(t, newKey(t))); err == nil {
+		t.Error("Apply on a device with no container: err = nil, want refusal")
+	}
+}
+
+func TestOpen_WrongKeyFails(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	writer := testKeyring(t, newKey(t))
+	dev, c, path := wrappedDevice(t, writer)
+
+	if err := dev.Sessions.PutSession(ctx, testPeer+":0", []byte("ratchet")); err != nil {
+		t.Fatalf("PutSession: %v", err)
+	}
+
+	before, err := readDBFile(path)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+
+	other := securestore.WrapContainer(c.Container, testKeyring(t, newKey(t)))
+
+	loaded, err := other.GetDevice(ctx, deviceJID())
+	if err != nil || loaded == nil {
+		t.Fatalf("GetDevice = %v, %v", loaded, err)
+	}
+
+	if _, err := loaded.Sessions.GetSession(ctx, testPeer+":0"); !errors.Is(err, securestore.ErrUnreadable) {
+		t.Fatalf("GetSession under another keyring: err = %v, want ErrUnreadable", err)
+	}
+
+	after, err := readDBFile(path)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+
+	if !bytes.Equal(before, after) {
+		t.Error("a failed read changed the database file")
+	}
+}
+
+func TestContainer_ConcurrentSavesOnLiveDevice(t *testing.T) {
+	t.Parallel()
+
+	// saves is enough concurrent Device.Save calls for -race to see a write
+	// to the shared device.
+	const saves = 8
+
+	ctx := context.Background()
+	dev, _, _ := wrappedDevice(t, testKeyring(t, newKey(t)))
+
+	var wg sync.WaitGroup
+
+	errs := make(chan error, saves)
+
+	for range saves {
+		wg.Go(func() {
+			if err := dev.Save(ctx); err != nil {
+				errs <- err
+			}
+		})
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Errorf("Save: %v", err)
+	}
+
+	assertWrapped(t, "after concurrent saves", dev)
+}
+
+func TestApply_ForeignStoreLeavesDeviceUnchanged(t *testing.T) {
+	t.Parallel()
+
+	inner, _ := openInner(t)
+	jid := deviceJID()
+	foreign := &wastore.NoopStore{}
+	dev := &wastore.Device{ID: &jid, Container: inner}
+	dev.SetAllStores(foreign)
+
+	if err := securestore.Apply(dev, testKeyring(t, newKey(t))); err == nil {
+		t.Fatal("Apply on a device with foreign stores: err = nil, want refusal")
+	}
+
+	if dev.Container != inner {
+		t.Errorf("Container = %T, want whatsmeow's own container left in place", dev.Container)
+	}
+
+	if dev.Sessions != foreign || dev.LIDs != nil {
+		t.Errorf("stores changed: Sessions %T, LIDs %T", dev.Sessions, dev.LIDs)
+	}
+}

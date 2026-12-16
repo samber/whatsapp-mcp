@@ -1,0 +1,231 @@
+# whatsapp-mcp
+
+## Purpose
+
+- Remote multi-tenant MCP server. Gives Claude access to user's own WhatsApp: recent chats, contacts, groups, send text messages.
+- Links account as linked device, like WhatsApp Web, via unofficial whatsmeow client (`go.mau.fi/whatsmeow`). Official Cloud API cannot read personal chats.
+- OAuth 2.1 authorization server toward MCP clients (`internal/mcpauth`, ory/fosite). Upstream sign-in = WhatsApp pairing (`internal/waauth`), not identity provider.
+- Message content lives in RAM only (`internal/msgbuf`). SQLite holds users, OAuth rows, whatsmeow session tables, per-chat anchors, never message text.
+- One Go binary, one SQLite file, exactly one instance. Module `github.com/samber/whatsapp-mcp`, binary `whatsapp-mcp`, `go 1.26.0` in `go.mod`, `CGO_ENABLED=0`.
+
+## Package map
+
+- `cmd/whatsapp-mcp`: subcommands `serve` (default), `genkey`, `rekey`, `disconnect <user id, account JID or E.164 number>`, `version`, listed once in `allCommands`.
+  - `serve.go`: wiring (`authConfig`, scope `whatsapp`, consent sentence per read-only state). `sessions.go`: buffer, session manager, pairing upstream. `metrics.go`: session and pairing hooks.
+  - `rekey.go`: re-encrypts six sealed whatsmeow columns under active key, offline, one transaction. `lockDatabase` takes exclusive `flock` beside database; `serve` and `rekey` refuse while other holds it. `lock_other.go` refuses both where `flock` missing.
+  - `disconnect`: deletes user's rows, logs device out, deletes device rows. Prints internal user id only, never number or JID typed.
+  - `shutdown.go`: stop within `shutdownTimeout` (1 minute): drain requests, stop jobs, flush chat anchors, disconnect sessions (no logout), flush again, close store last. Second signal exits at once.
+  - `version.go`: `main.version` stamped by `make build` (`git describe`); empty falls back to build info, then `dev`.
+  - `TestConformanceWA` runs shared `mcpauth` suite against this wiring. `TestMain` (`sqlite_test.go`) turns SQLite sync off on test connections.
+- `internal/brand`: site `tokens.css`, `favicon.svg`, Schibsted Grotesk font, embedded for authorization pages; `TestBrand_*` keeps them byte-identical to `site/`.
+- `internal/config`: flags plus unprefixed env (flag name uppercased, dashes to underscores), per-command required values, `Usage`. `Config` prints secrets as `[redacted]`, allowlist and positional arguments as counts.
+- `internal/crypto`: rotatable AES-256-GCM keyring (`keyid:base64`), plus blob helpers bound to table and column.
+- `internal/jobs`: per-minute `last_seen_at` flush; hourly expired `mcpauth` rows and orphan whatsmeow devices; daily purge of users inactive 180 days (rows first, then device logout) and unused clients.
+- `internal/limits`: per-user read and write token buckets (burst = per-minute count), global bucket, per-user write lock. `sendquota.go`: sliding hour and day send quotas (`SendQuota`, `TakeAll`).
+- `internal/logerr`: `Type(err)` names error's innermost type for logs, never its text.
+- `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, `private_key_jwt`, consent, `AppStep` resume, token, revoke, bearer verifier. Reference: `internal/mcpauth/README.md`. `conformance/`: shared behavioral suite.
+- `internal/msgbuf`: in-memory retention buffer, only home of message text, names, titles. Per-chat window, per-user caps (`MaxMessagesPerUser` 2000, `MaxBytesPerUser` 2 MiB, `MaxChatsPerUser` 500), sweep every minute.
+- `internal/obs`: Prometheus metrics, namespace `whatsapp_mcp`; `msgbuf.go` registers `msgbuf_*` gauges and counters.
+- `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
+  - `whatsmeow.go`: whatsmeow `sqlstore` container on second `*sql.DB` over same file.
+  - `anchors.go`: atomic, never-regressing anchor upsert.
+  - `Open` refuses database recording migration this binary does not embed (`ErrUnknownMigration`); never delete such file.
+- `internal/wa`: seam between tools and whatsmeow. Tools see `Session`, `Provider`, sentinel errors only.
+  - `manager.go`: one live client per user, lazy connect, idle disconnect (30 min), cap 200 live sessions, session death handling, unlink.
+  - `client.go`: builds every client through encrypting wrapper; keeps `EnableDecryptedEventBuffer` and `UseRetryMessageStore` off.
+  - `anchors.go`: dirty anchors in RAM, one batched write at most every 3 minutes (`anchorFlushInterval`).
+  - `recipient.go`: phone number and JID parsing. `logadapter.go`: whatsmeow logs to slog, text hidden above debug.
+  - `securestore/`: wrapper sealing six whatsmeow blob columns. `watest/`: fake client for tests.
+  - `noreceipts_test.go`: AST gate (Conventions).
+- `internal/waauth`: pairing upstream behind `mcpauth`: warning page, then QR or phone-number code, sign-in keyed by paired account JID. Pairing slot lives 10 minutes (`slotTTL`). Routes under `/oauth/whatsapp/`.
+- `internal/tools`: MCP server and 7 tools. Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `status.go` (`connection_status`, `unlink`), `send.go`; `writeaccess.go` decides per account whether `send_messages` is listed and allowed.
+- `internal/web`: HTTP mux: `/mcp` on every method (bearer challenge), OAuth routes, `GET /` redirect to `--site-url`, `GET /.well-known/openai-apps-challenge` only with `--openai-apps-challenge`, metrics basic auth. Renders no page.
+- `plugin/claude/`: Claude directory plugin bundle: `.claude-plugin/plugin.json`, `.mcp.json`, `README.md`.
+  - MCP server only; no `LICENSE` or icon file of its own (`"license": "MIT"` in `plugin.json`).
+  - `README.md` has 40+ words: directory requires it, shows it as listing description.
+  - Raise `version` in `plugin.json` on every change to folder: directory publishes each new version from `main`.
+  - `TestClaudePluginPackage` and `TestClaudePluginDisclosure` pin its rules. Submission steps: `docs/directory-submission.md`.
+- `site/`: Astro website (landing page, privacy policy, terms); own gates and rules in `site/CLAUDE.md`.
+- `spike/`: local-only live-verification scratch (gitignored, build tag `spike`, never shipped). Absent from clones.
+
+## Gates
+
+Run all before every commit. `Makefile` has no `gofmt` or `vet` target; run those directly.
+
+```sh
+gofmt -l .        # must print nothing
+go vet ./...
+make lint         # golangci-lint run, 60 s timeout
+make test         # go test -race -v ./...
+make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
+```
+
+- Touching `site/`: run its gates from `site/` (`npm ci`, `npm run check`, `npm run build`, `npm test`, `npm run verify`).
+- Touching `plugin/claude/`: also run `claude plugin validate ./plugin/claude`.
+- Change tool count in one test only (`TestRegistryHas7Tools`, renamed with count; `TestRegistryHas6ToolsReadOnly` for read-only mode). Keep README, plugin, site lists in sync: `site/scripts/check-dist.mjs` compares site list with `tool...` constants.
+- Never edit `.golangci.yml` without asking. `goconst` counts literals across files (`min-occurrences: 4`); `gocyclo` fails at 13.
+
+### Testing lessons
+
+- Mutation-test every guard on critical path: apply mutant, check applied (`grep -c`), expect named test to fail, restore by copy and `diff`.
+- Guard hidden by another layer (input schema, dial guard) needs own test with that layer off.
+- Run full suite twice before reporting green, never only `-run` filter: timing races show under full load.
+- Test that waits for one step's effect, then cancels, races next step: wait for last step's effect.
+- `dial tcp 127.0.0.1:…: can't assign requested address` after repeated runs = local port exhaustion, not bug: rerun with `-p 1`.
+
+## CI and automation
+
+- `test.yml`: push to `main` and PRs; matrix Go `go.mod` + `stable`; `make build`, `make test`, `make coverage`, Codecov upload.
+- `lint.yml`: push to `main`, PRs, weekly cron, manual; `golangci-lint-action` with `.golangci.yml` on Go `stable`, 120 s timeout.
+- `security.yml`: push to `main`, PRs, weekly cron, manual; Bearer, CodeQL, Trivy. `govulncheck` job commented out.
+- `site.yml`: push to `main` and PRs touching `site/**`, workflow, or `internal/tools/*.go` (dist gate reads tool constants); Node from `site/package.json` engines; `npm ci`, `check`, `build`, `test`, `verify` (`build` first: tests read `dist/`).
+- `release.yml`: manual dispatch with `semver` input, `samber` only; runs `make test`, strips test files, `docs/`, `site/` from tagged commit, tags, creates GitHub release. No binary, no image.
+- `dependabot-automerge.yaml`: auto-merge (squash) of Dependabot `github_actions` PRs only.
+- `dependabot.yml`: monthly GitHub Actions, Go modules, npm (`site/`). npm patch and TypeScript major updates ignored (`astro check` refuses TypeScript 7); `astro` and `@astrojs/*` move together.
+
+## Domain jargon
+
+- **Linked device**: companion session of WhatsApp account, like WhatsApp Web. Phone lists it under Linked devices, can remove it.
+- **whatsmeow**: unofficial Go client of WhatsApp web protocol, pinned at `v0.0.0-20261202155347-f9f3b1a41006`.
+- **JID**: WhatsApp id. Users `user@s.whatsapp.net`, groups `…@g.us`; device JIDs carry `:N`. **LID**: hidden per-user id, mapped to phone numbers in `whatsmeow_lid_map`.
+- **E.164**: `+` then country code and number, 7 to 15 digits. National formats (`06…`) refused; `00` reads as `+`.
+- **Pairing**: QR code or phone-number code that links device. **Pairing slot**: one pairing attempt, 10 minutes, resumed into OAuth via `mcpauth`'s `AppStep`.
+- **History sync**: messages phone pushes at pairing and on request. `BuildHistorySyncRequest` asks for messages before known one.
+- **Anchor**: chat JID, message id, from-me flag, time in seconds of chat's newest known message. History requests return messages before it.
+  - Stored in `chat_anchors`, flushed every 3 minutes in one batch, never regresses (`WHERE excluded.ts > chat_anchors.ts`).
+  - At most `MaxChatsPerUser` rows per user; deleted with user.
+- **Offline queue**: messages WhatsApp delivers at reconnect; completeness unverified.
+- **Recent-chats request**: anchor-less peer request type 15, sent once after (re)connect; opportunistic, partial chat list on failure.
+- **`MayBeStale` / `Incomplete`**: `read_chat` page flags. Stale: no newer message confirmed this session. Incomplete: phone did not answer in time.
+- **Retention buffer**: `internal/msgbuf`. Chat's messages expire together `MESSAGE_RETENTION` after chat's last add (received, sent or fetched). Reads do not extend it.
+- **Session death**: logout from phone or permanent ban. Deletes user's rows and device, revokes OAuth grant; tools answer "pair again". **Temporary ban** keeps session.
+- **Unlink**: `unlink` tool. Logs device out, deletes user's rows, anchors, buffer.
+- **Read-only mode**: `READ_ONLY=true`. `send_messages` unregistered, or listed per account when **`READ_ONLY_ALLOWLIST`** names its number. `connection_status` returns `writes_enabled`.
+- **`ref`**: client-chosen idempotency key of send item; repeat within 6 hours returns `duplicate`, never sends twice.
+- **Upstream**: app's sign-in behind `mcpauth` (`Start`, `Finish`); here `internal/waauth`.
+- **OAuth jargon** (CIMD, DCR, `private_key_jwt`, PKCE, RFC 9207 `iss`, RFC 8707 `resource`, RFC 9728): described in `internal/mcpauth/README.md`. Scope `whatsapp`, refresh tokens 180 days.
+- **Network volume**: SQLite file may sit on network filesystem, so journal mode DELETE, not WAL. No backup or replication ships.
+
+## Disclosure rule (every public text)
+
+- Apply to every public text: `README.md`, `docs/`, site pages, privacy page, terms, server instructions, tool descriptions.
+- Apply to Claude plugin too: `plugin/claude/.claude-plugin/plugin.json` description, `plugin/claude/README.md`, Claude connector and plugin directory listings. No OpenAI or ChatGPT plugin text exists.
+- State it is linked device, like WhatsApp Web, via unofficial whatsmeow client.
+- State it is unofficial: WhatsApp terms do not allow unofficial clients, WhatsApp can restrict or ban accounts.
+- State message content stays in memory only, never written to disk or logs.
+- State chat's messages dropped 6 hours after last message received, sent or fetched in that chat.
+  - Window set by `MESSAGE_RETENTION`: default and maximum `6h`, minimum `5m`, refused at startup outside.
+  - Active chat keeps recent messages while active, bounded by per-user count and size caps.
+  - Never write per-message age cap: no "at most 6 hours", no "24 hours" (`TestPublicTextsDisclosure`).
+- State per chat, chat id plus id, direction, time of last message stored on disk until unlink, session death, or 180 days inactivity.
+- State whatsmeow also stores contact data and message ids it needs for decryption.
+- Encryption: "Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear." Never claim session, database, or file is encrypted.
+- State server never marks messages as read, never sends online or typing signal. Never promise senders see nothing or contacts never notice the linked device.
+- Check each new public sentence against code in review. Claim code does not enforce = bug: fix code or sentence.
+- Add every new flag to configuration table of `docs/self-hosting.md` (`TestPublicTextsSelfHostingCoversEveryFlag`).
+
+## Conventions
+
+### No read receipts, no presence
+
+- Never call or reference `MarkRead`, `SendPresence`, `SendChatPresence`, `SubscribePresence`, `SetPassive`, `SetForceActiveDeliveryReceipts`, `SendAppState` or `DangerousInternals`.
+- Never reference `ReceiptTypeRead`, `ReceiptTypeReadSelf` or `ReceiptTypePlayed`. Never use `MethodByName` or `reflect.Method`.
+- Build whatsmeow containers, devices, clients only in files `containerRules` allows, through `securestore`.
+- `TestNoReadReceiptCalls` (`internal/wa/noreceipts_test.go`) enforces these on every non-test file by AST. Fixtures in `internal/wa/testdata/` are positive controls: must trip every rule.
+- Keep `EnableDecryptedEventBuffer` and `UseRetryMessageStore` off: both write message text to disk.
+
+### Secrets and storage
+
+- `ENCRYPTION_KEYS` env only, required. Losing it unlinks every session; no backup ships.
+- Six whatsmeow columns sealed with keyring: `whatsmeow_sessions.session`, `whatsmeow_sender_keys.sender_key`, `whatsmeow_app_state_sync_keys.key_data`, `whatsmeow_message_secrets.key`, `whatsmeow_privacy_tokens.token`, `whatsmeow_nct_salt.salt`. Everything else stays clear.
+- Sealed value that does not decrypt refused (`ErrUnreadable`), never returned as is.
+- Rotate keys with `rekey`, offline: refuses while `serve` holds `flock`.
+- Database file mode 0600, directory 0700, `secure_delete` on.
+- User deletion runs `deleteChildRows` (`internal/store/users.go`): `deleteUserChildren`, then `mcpauth` `DeleteUserRows`, one transaction. Add every new per-user table to list.
+- Never hold store transaction across call into `mcpauth` or whatsmeow pool: app pool has one connection.
+
+### Logging
+
+- Never log message text, chat or contact names, JIDs (user's own included), phone numbers, message ids, tool arguments or results, QR payloads, pairing codes, allowlist entries, email addresses.
+- Log internal user id only. Log errors with `logerr.Type(err)`: whatsmeow error text can carry JIDs.
+- whatsmeow lines above debug keep only module and level. Debug passes them verbatim: local troubleshooting only, `serve` warns.
+- Type holding secret or personal data shows `[redacted]` or count in `String`, `GoString`, `LogValue`; test with `%v`, `%+v`, `%#v` and slog.
+
+### Tools and content
+
+- Media never downloaded: media message keeps only kind and caption.
+- Message text, names, titles = untrusted third-party text: bound with `boundText`, call untrusted in tool descriptions and server instructions.
+- Tool errors never quote arguments, message text, WhatsApp ids. Map WhatsApp failures by sentinel, never by message.
+- Every tool needs `title` and explicit `readOnlyHint`, `destructiveHint`, `openWorldHint` (`TestToolAnnotations`); `Access` sets them.
+
+### Read-only mode
+
+- `READ_ONLY` (`--read-only`): only `true` or `false`, empty is false, read at startup.
+- `READ_ONLY=true` with empty allowlist: `send_messages` not registered. Server instructions say sending disabled. `unlink` stays.
+- `READ_ONLY_ALLOWLIST`: comma-separated E.164 numbers, at most 100, ignored when `READ_ONLY=false`.
+  - Matched on paired account's JID, never typed input; `tools/list` filtered per account.
+  - Handler refusal (`msgWritesDisabled`) is real gate; hiding is convenience.
+
+### Metrics
+
+- Labels carry fixed values only: never user, chat, client id, JID (`TestMetrics_NoUserLabels`, `TestMetrics_MsgbufNoLabels`).
+- `msgbuf_*` gauges report buffer size in bytes, messages, chats, users, all users together.
+- Keep every metric and label value in sync with metrics table in `docs/self-hosting.md`.
+
+### General
+
+- Env vars unprefixed (`--db-path` → `DB_PATH`); flags in sync with configuration table in `docs/self-hosting.md`.
+- No magic numbers or strings inline: named constants, each with one-line "why" comment.
+- Never ignore error. Structured `slog`.
+- Conventional Commits.
+
+## MCP tool design
+
+### Batching
+
+- Design tools around agent tasks, not API calls. Never mirror whatsmeow 1:1.
+- Mutating tools take `items` with `minItems: 1`; single-item use is N=1. Never ship unit tool next to plural twin.
+- Batch on server. Never rely on agent's parallel tool calls for throughput.
+- Return one result per item (`index`, `status`, then id or actionable error) plus one-line summary. Never claim atomicity.
+- Destructive tools set `destructiveHint: true`, tell assistant to confirm with user first. No `dry_run`, no preview.
+- Make retries safe: natural key or client `ref` deduplicates.
+- Reads: keep listing and reading single-query, bounded `limit`, opaque cursor.
+- Errors specific and actionable, with correctly formatted example input.
+- Never expose generic `batch_operations` tool mixing operation types.
+
+### The 7 tools
+
+- Reads (`readOnlyHint: true`): `list_chats`, `read_chat`, `list_contacts`, `list_groups`, `connection_status`.
+- `send_messages` (Write): text only. `unlink` (Destroy): no arguments, acts at once, skips write lock to stop running send batch.
+
+### Sending
+
+- At most 10 items per call (`maxSendItems`), sent one by one, 2 s apart (`sendSpacing`) within and across calls.
+- One call ends within `sendBatchBudget` (40 s), under 60 s client timeout; items that do not fit return `not_sent` in `remaining`.
+- Statuses: `sent`, `failed`, `not_sent`, `duplicate`. Unconfirmed send = `failed` with unknown outcome: never resend without user.
+- Recipients must be known chat, contact or group, or E.164 number among them: unknown numbers are main ban trigger.
+- Per account: 60 sends per hour, 200 per day. Server-wide: `GLOBAL_SEND_PER_HOUR` (default 1000) and `GLOBAL_SEND_PER_DAY` (default 5000).
+- Quotas, refs, buckets live in memory, reset on restart.
+
+### Latency and rate limits
+
+- Rate limits count WhatsApp requests, not tool calls: each history request and each sent message spends token.
+- Keep call's worst case under client timeout; otherwise return partial results plus remaining items.
+- On rate limit, fail fast with `retry_after_seconds` and remaining items, so agent retries only what is left.
+
+## References
+
+- Design spec: `docs/superpowers/specs/2026-12-04-whatsapp-mcp-design.md`
+- `read_chat` contract: `docs/superpowers/specs/2026-12-04-read-chat-contract.md`
+- Session encryption decision: `docs/superpowers/specs/2026-12-04-session-encryption.md`
+- Plan: `docs/superpowers/plans/2026-12-04-whatsapp-mcp.md`
+- Auth package reference: `internal/mcpauth/README.md`
+- Operator docs: `docs/self-hosting.md`, `docs/security.md`, `docs/directory-submission.md`
+
+### Parked decisions and open items
+
+- Reviewer account for Claude directory portal: pairing needs phone. Chosen path: ask Anthropic's review team which option they accept, before submitting. Options in `docs/directory-submission.md`.
+- Trusted-proxy header: set `TRUSTED_PROXY_HEADER` on hosted instance once proxy known.
+- Hostnames decided: website `https://whatsapp-mcp.samber.dev`, MCP server and issuer `https://mcp.whatsapp-mcp.samber.dev`.
+- `mcpauth` uses one sign-in cookie name for every MCP sign-in: a second sign-in tab in the same browser breaks the first (its paired device is logged out, nothing stays linked). Fix later with a per-sign-in cookie name; needs a full review of the shared security package.
+- Follow-up spike (last plan step) optional: offline queue completeness, type-15 answer, presence seen by contacts.

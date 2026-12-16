@@ -1,0 +1,70 @@
+{{/*
+The layout every page shares: the product's header and footer around one
+page. A page file defines "title" and "main". The pages carry no script, no
+inline style and no third-party URL: the page CSP allows none.
+*/}}
+{{define "layout" -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>{{template "title" .}} · {{.Brand.Product}}</title>
+{{- with .Brand.LogoHref}}
+<link rel="icon" href="{{.}}" type="image/svg+xml">
+{{- end}}
+{{- with .Brand.FontHref}}
+<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin>
+{{- end}}
+{{- with .Brand.TokensHref}}
+<link rel="stylesheet" href="{{.}}">
+{{- end}}
+<link rel="stylesheet" href="{{.Brand.StylesHref}}">
+</head>
+<body>
+<div class="ribbon" aria-hidden="true"><div class="swirl"></div></div>
+<header class="site-header">
+<div class="wrap bar">
+{{- if .Brand.SiteURL}}
+<a class="brand" href="{{.Brand.SiteURL}}" target="_blank" rel="noopener noreferrer">{{template "brand-mark" .Brand}}</a>
+{{- else}}
+<span class="brand">{{template "brand-mark" .Brand}}</span>
+{{- end}}
+</div>
+</header>
+<main id="main" class="wrap stage">
+{{template "main" .}}
+</main>
+<footer class="site-footer">
+<div class="wrap bar">
+<p class="muted">{{.Brand.Product}}</p>
+{{- if or .Brand.SiteURL .Brand.PrivacyURL .Brand.TermsURL}}
+<ul>
+{{- with .Brand.SiteURL}}
+<li><a href="{{.}}" target="_blank" rel="noopener noreferrer">Website</a></li>
+{{- end}}
+{{- with .Brand.PrivacyURL}}
+<li><a href="{{.}}" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
+{{- end}}
+{{- with .Brand.TermsURL}}
+<li><a href="{{.}}" target="_blank" rel="noopener noreferrer">Terms of service</a></li>
+{{- end}}
+</ul>
+{{- end}}
+</div>
+</footer>
+</body>
+</html>
+{{end}}
+
+{{/* The logo and the product name, as the site's header shows them. */}}
+{{define "brand-mark" -}}
+{{with .LogoHref}}<img src="{{.}}" alt="" width="40" height="40">{{end}}<span>{{.Product}}</span>
+{{- end}}
+
+{{/* The product's logo in a tile, or its initial when it has none. */}}
+{{define "product-tile" -}}
+<span class="tile">{{with .LogoHref}}<img src="{{.}}" alt="" width="32" height="32">{{else}}{{.Initial}}{{end}}</span>
+{{- end}}

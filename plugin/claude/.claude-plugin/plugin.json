@@ -1,0 +1,18 @@
+{
+  "name": "whatsapp",
+  "displayName": "WhatsApp",
+  "version": "1.0.1",
+  "description": "Read your recent WhatsApp chats from Claude; sending is not available yet. Unofficial linked device: WhatsApp can ban accounts. Messages stay in memory, dropped 6 hours after a chat's last message.",
+  "author": {
+    "name": "Samuel Berthe",
+    "url": "https://github.com/samber"
+  },
+  "homepage": "https://whatsapp-mcp.samber.dev",
+  "repository": "https://github.com/samber/whatsapp-mcp",
+  "icon": "https://whatsapp-mcp.samber.dev/web-app-manifest-512x512.png",
+  "privacyPolicyUrl": "https://whatsapp-mcp.samber.dev/privacy",
+  "documentationUrl": "https://whatsapp-mcp.samber.dev",
+  "termsOfServiceUrl": "https://whatsapp-mcp.samber.dev/terms",
+  "license": "MIT",
+  "keywords": ["whatsapp", "messaging", "chats", "linked-device", "mcp"]
+}

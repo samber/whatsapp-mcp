@@ -1,0 +1,8 @@
+{{define "title"}}{{.Data.Title}}{{end}}
+
+{{define "main" -}}
+<section class="card notice" aria-labelledby="page-title">
+<h1 id="page-title">{{.Data.Title}}</h1>
+<p class="message">{{.Data.Message}}</p>
+</section>
+{{- end}}

@@ -1,0 +1,304 @@
+// Package obs holds the Prometheus metrics of the server. Metric labels never
+// carry user, chat or client identifiers (spec §12).
+package obs
+
+import (
+	"slices"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/samber/whatsapp-mcp/internal/mcpauth"
+)
+
+const (
+	// namespace prefixes every metric name, so they group under one prefix
+	// in a shared Prometheus.
+	namespace = "whatsapp_mcp"
+
+	// Label names; spec §12 forbids any user or client label.
+	labelTool   = "tool"
+	labelStatus = "status"
+	labelKind   = "kind"
+	labelResult = "result"
+	labelReason = "reason"
+	labelOp     = "op"
+
+	// labelOther collapses a value outside a label's fixed set: a bug upstream
+	// can then never create a series per value.
+	labelOther = "other"
+)
+
+// Fixed label value sets. They are the contract of docs/self-hosting.md.
+var (
+	// upstreamOps are the requests to WhatsApp the metric tells apart.
+	upstreamOps = []string{"connect", "send", "history", "recent_chats", "groups", "logout", "pair"}
+	// upstreamResults are how such a request ends.
+	upstreamResults = []string{"ok", "error"}
+	// deathReasons are why a session died (wa.ReasonLoggedOut, ReasonBanned,
+	// ReasonOther).
+	deathReasons = []string{"logged_out", "banned", labelOther}
+	// phoneRefusals are why a linking-code request was refused.
+	phoneRefusals = []string{"rate", "cooldown", "full", labelOther}
+)
+
+// fixed returns v when set holds it, else fallback.
+func fixed(v string, set []string, fallback string) string {
+	if slices.Contains(set, v) {
+		return v
+	}
+
+	return fallback
+}
+
+// Metrics records tool calls, rate-limit rejections and OAuth grants. Every method is a no-op on a nil
+// *Metrics, so metrics stay optional for callers.
+type Metrics struct {
+	toolCalls    *prometheus.CounterVec
+	toolDuration *prometheus.HistogramVec
+	rateLimited  *prometheus.CounterVec
+	grants       *prometheus.CounterVec
+
+	clientAuth       *prometheus.CounterVec
+	keySetFetches    *prometheus.CounterVec
+	documentsRefused *prometheus.CounterVec
+
+	upstreamRequests *prometheus.CounterVec
+	sessionDeaths    *prometheus.CounterVec
+	phoneRefused     *prometheus.CounterVec
+	waitlistSignups  prometheus.Counter
+	anchorsStored    prometheus.Gauge
+
+	reg prometheus.Registerer
+}
+
+// NewMetrics creates the metrics and registers them on reg. It panics when a
+// metric is already registered on reg, which only a wiring bug can cause.
+func NewMetrics(reg prometheus.Registerer) *Metrics {
+	m := &Metrics{
+		reg: reg,
+		upstreamRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "upstream_requests_total",
+			Help:      "Requests to WhatsApp by op (connect, send, history, recent_chats, groups, logout, pair) and result (ok, error).",
+		}, []string{labelOp, labelResult}),
+		sessionDeaths: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "session_deaths_total",
+			Help:      "Sessions ended by WhatsApp, by reason (logged_out, banned, other).",
+		}, []string{labelReason}),
+		phoneRefused: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "pairing_phone_code_refused_total",
+			Help:      "Linking-code requests refused, by reason (rate, cooldown, full).",
+		}, []string{labelReason}),
+		waitlistSignups: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "waitlist_signups_total",
+			Help:      "Waitlist emails accepted.",
+		}),
+		anchorsStored: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "anchors_stored",
+			Help:      "Chat anchors stored on disk, all users; refreshed after each anchor write.",
+		}),
+		toolCalls: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "tool_calls_total",
+			Help:      "MCP tool calls by tool and status (ok, error, rate_limited, canceled, invalid_input).",
+		}, []string{labelTool, labelStatus}),
+		toolDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Namespace: namespace,
+			Name:      "tool_call_duration_seconds",
+			Help:      "MCP tool call latency by tool.",
+			// Default buckets (5 ms to 10 s) cover one to a few WhatsApp round
+			// trips.
+			Buckets: prometheus.DefBuckets,
+		}, []string{labelTool}),
+		rateLimited: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "rate_limited_total",
+			Help:      "Tool calls refused by a rate limit, by kind (read, write, global).",
+		}, []string{labelKind}),
+		grants: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "oauth_grants_total",
+			Help:      "Access tokens issued to MCP clients, by grant type.",
+		}, []string{labelKind}),
+		clientAuth: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "oauth_client_auth_total",
+			Help:      "Client authentications at the token and revocation endpoints, by result.",
+		}, []string{labelResult}),
+		keySetFetches: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "oauth_key_set_fetches_total",
+			Help:      "Fetches of private_key_jwt clients' key sets (jwks_uri), by result.",
+		}, []string{labelResult}),
+		documentsRefused: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "oauth_documents_refused_total",
+			Help:      "Client ID Metadata Documents refused, by reason.",
+		}, []string{labelReason}),
+	}
+	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited,
+		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
+		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.waitlistSignups, m.anchorsStored)
+
+	return m
+}
+
+// ToolCall records one finished tool call.
+func (m *Metrics) ToolCall(tool, status string, d time.Duration) {
+	if m == nil {
+		return
+	}
+
+	m.toolCalls.WithLabelValues(tool, status).Inc()
+	m.toolDuration.WithLabelValues(tool).Observe(d.Seconds())
+}
+
+// RateLimited records one rate-limit refusal.
+func (m *Metrics) RateLimited(kind string) {
+	if m == nil {
+		return
+	}
+
+	m.rateLimited.WithLabelValues(kind).Inc()
+}
+
+// Grant records one access token issued with the given grant type.
+func (m *Metrics) Grant(kind string) {
+	if m == nil {
+		return
+	}
+
+	m.grants.WithLabelValues(kind).Inc()
+}
+
+// UpstreamRequest records one request to WhatsApp; op is one of the fixed ops
+// and result ok or error, anything else is collapsed.
+func (m *Metrics) UpstreamRequest(op, result string) {
+	if m == nil {
+		return
+	}
+
+	m.upstreamRequests.WithLabelValues(
+		fixed(op, upstreamOps, labelOther), fixed(result, upstreamResults, "error")).Inc()
+}
+
+// SessionDeath records one session ended by WhatsApp.
+func (m *Metrics) SessionDeath(reason string) {
+	if m == nil {
+		return
+	}
+
+	m.sessionDeaths.WithLabelValues(fixed(reason, deathReasons, labelOther)).Inc()
+}
+
+// PhoneCodeRefused records one refused linking-code request.
+func (m *Metrics) PhoneCodeRefused(reason string) {
+	if m == nil {
+		return
+	}
+
+	m.phoneRefused.WithLabelValues(fixed(reason, phoneRefusals, labelOther)).Inc()
+}
+
+// WaitlistSignup records one accepted waitlist email.
+func (m *Metrics) WaitlistSignup() {
+	if m == nil {
+		return
+	}
+
+	m.waitlistSignups.Inc()
+}
+
+// SetAnchorsStored sets the stored chat anchors gauge.
+func (m *Metrics) SetAnchorsStored(n int) {
+	if m == nil {
+		return
+	}
+
+	m.anchorsStored.Set(float64(n))
+}
+
+// Sources are the live figures read at scrape time; a nil func skips its metric.
+type Sources struct {
+	// LiveSessions is the number of WhatsApp sessions held.
+	LiveSessions func() int
+	// Pairings is the number of pairings in progress.
+	Pairings func() int
+	// AnchorsDropped counts the invalid chat anchors refused since start.
+	AnchorsDropped func() uint64
+}
+
+// WatchRuntime registers the metrics read from src at scrape time. It panics
+// when they are already registered, which only a wiring bug can cause.
+func (m *Metrics) WatchRuntime(src Sources) {
+	if m == nil {
+		return
+	}
+
+	if src.LiveSessions != nil {
+		m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Namespace: namespace, Name: "live_sessions",
+			Help: "WhatsApp sessions held by the server, connecting ones included.",
+		}, func() float64 { return float64(src.LiveSessions()) }))
+	}
+
+	if src.Pairings != nil {
+		m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Namespace: namespace, Name: "pairings_in_progress",
+			Help: "Pairings in progress: pages open, not yet claimed or expired.",
+		}, func() float64 { return float64(src.Pairings()) }))
+	}
+
+	if src.AnchorsDropped != nil {
+		m.reg.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+			Namespace: namespace, Name: "anchors_dropped_total",
+			Help: "Invalid chat anchors refused since start.",
+		}, func() float64 { return float64(src.AnchorsDropped()) }))
+	}
+}
+
+// Auth returns the recorder the authorization server reports to,
+// mapped onto these metrics. On a nil *Metrics it records nothing.
+func (m *Metrics) Auth() mcpauth.Metrics { return authMetrics{m: m} }
+
+// authMetrics is the mcpauth.Metrics view of Metrics. The label values are
+// the package's own fixed sets.
+type authMetrics struct{ m *Metrics }
+
+var _ mcpauth.Metrics = authMetrics{}
+
+// ClientAuth implements mcpauth.Metrics.
+func (a authMetrics) ClientAuth(result string) {
+	if a.m == nil {
+		return
+	}
+
+	a.m.clientAuth.WithLabelValues(result).Inc()
+}
+
+// KeySetFetch implements mcpauth.Metrics.
+func (a authMetrics) KeySetFetch(result string) {
+	if a.m == nil {
+		return
+	}
+
+	a.m.keySetFetches.WithLabelValues(result).Inc()
+}
+
+// DocumentRefused implements mcpauth.Metrics.
+func (a authMetrics) DocumentRefused(reason string) {
+	if a.m == nil {
+		return
+	}
+
+	a.m.documentsRefused.WithLabelValues(reason).Inc()
+}
+
+// Grant implements mcpauth.Metrics; kind is mcpauth.GrantAuthorizationCode
+// or mcpauth.GrantRefreshToken. It counts on the same series as Metrics.Grant.
+func (a authMetrics) Grant(kind string) { a.m.Grant(kind) }

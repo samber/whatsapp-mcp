@@ -1,0 +1,188 @@
+---
+import Legal from '../layouts/Legal.astro';
+import {
+  INACTIVITY_DAYS,
+  LEGAL_UPDATED,
+  NOT_AFFILIATED,
+  OPERATOR_EMAIL,
+  OPERATOR_NAME,
+  WAITLIST_DAYS,
+} from '../data/site';
+
+const CNIL_URL = 'https://www.cnil.fr/';
+---
+
+<Legal
+  title="Privacy policy"
+  description="Privacy policy of the hosted WhatsApp MCP service: what stays in memory, what is stored on disk, third-party data, and how to erase your data."
+  path="/privacy"
+  updated={LEGAL_UPDATED}
+>
+  <h2>Who runs this service</h2>
+  <p>
+    This service is operated by {OPERATOR_NAME}, an individual, who is responsible for your data. Contact:{' '}
+    <a href={`mailto:${OPERATOR_EMAIL}`}>{OPERATOR_EMAIL}</a>.
+  </p>
+  <p>{NOT_AFFILIATED}</p>
+
+  <h2>What the service does, and its risk</h2>
+  <p>
+    It lets an AI assistant you connect, such as Claude or ChatGPT, read your recent WhatsApp chats. The hosted service
+    currently runs read-only: sending is not available yet, and it sends no message from your account. The software can
+    send text messages when its operator enables it. It reaches WhatsApp as a linked device, like WhatsApp Web, through
+    the unofficial whatsmeow client. You link it with a QR code or a phone linking code, and it shows in your phone's Linked
+    devices list as "Chrome (Linux)".
+  </p>
+  <p>
+    It is unofficial: WhatsApp's terms do not allow unofficial clients, and WhatsApp can restrict or ban an account that
+    uses one, temporarily or for good. The pairing page tells you so before it shows a code. Do not link an account you
+    cannot afford to lose.
+  </p>
+
+  <h2>What stays in memory only</h2>
+  <p>
+    Message content stays in memory only: a chat's messages are dropped 6 hours after the last message was received, sent
+    or fetched in that chat. It is never written to disk or to logs.
+  </p>
+  <p>
+    A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and
+    size caps bound it. Message content means message text, sender names and chat titles. Restarting the server, an idle
+    disconnection, an unlink or the end of your session also empty it. Media is never downloaded: a media message is kept
+    as its kind and its caption.
+  </p>
+
+  <h2>What is stored on disk</h2>
+  <ul>
+    <li>
+      Your WhatsApp account id, which contains your phone number, and the id of the linked device, with the dates your
+      account was created and last used.
+    </li>
+    <li>
+      Per chat, the chat id plus the id, direction and time of the last message, until unlink, session death or {INACTIVITY_DAYS}
+      days of inactivity. Chat ids are your contacts' phone numbers and your groups' ids. Never message text, names or media.
+    </li>
+    <li>
+      The WhatsApp session. WhatsApp's client library, whatsmeow, stores contact names, push names and the message ids it
+      needs for decryption, with the keys of the linked device. Some session secrets are encrypted at rest; device keys,
+      pre-keys, contacts and phone numbers are stored in clear.
+    </li>
+    <li>Signatures of the tokens this server issues to your assistant, with their expiry. Never the tokens themselves.</li>
+    <li>The assistants (OAuth clients) registered with this server, or described by their own metadata document.</li>
+    <li>Sign-ins in progress: they expire after 10 minutes and are deleted within the hour.</li>
+  </ul>
+  <p>
+    Unlink, session death (you remove the device on your phone, or WhatsApp logs it out or bans the account) and the
+    {INACTIVITY_DAYS}-day purge of unused accounts delete all of it. The server makes no backups of its own.
+  </p>
+
+  <h2>What is never stored</h2>
+  <ul>
+    <li>Message text, sender names and chat titles on disk, or in logs.</li>
+    <li>Media: it is never downloaded.</li>
+    <li>The tool inputs and outputs exchanged with your assistant.</li>
+    <li>Any token in clear.</li>
+  </ul>
+  <p>
+    At the default log level, each tool call writes one log line: the tool name, an internal user id, the duration, the
+    status and the number of results. At that level, arguments and results are not logged, and message text, chat names,
+    contact names, phone numbers and tokens never are.
+  </p>
+
+  <h2>Read receipts, presence and what contacts can see</h2>
+  <p>
+    Reading messages through this server does not mark them as read. This server never sends an online or typing signal on
+    your behalf.
+  </p>
+  <p>
+    The device appears in your phone's Linked devices list. Do not assume that your contacts can never notice the linked
+    device.
+  </p>
+
+  <h2>Third parties</h2>
+  <p>
+    Your messages and your contacts' details are third-party personal data: chat ids are phone numbers, and message text
+    comes from people who never agreed to use this service. The server handles them only to answer what your assistant
+    asks, and does not use them for any other purpose.
+  </p>
+  <p>
+    The results of those requests are returned to the assistant you connected, and handled by its provider under its own
+    privacy policy. This service does not share them with anyone else, sell them, or use them for advertising or to train
+    models. WhatsApp itself keeps its own copy of your account under its own policy.
+  </p>
+
+  <h2>How long data is kept</h2>
+  <ul>
+    <li>Messages in memory: 6 hours after the last message of their chat, as described above.</li>
+    <li>The tokens issued to your assistant expire after 1 hour (access) and 180 days without use (refresh).</li>
+    <li>
+      An account unused for {INACTIVITY_DAYS} days is purged automatically, with its chat ids and its WhatsApp session.
+    </li>
+    <li>
+      An assistant registered with the server is deleted when it has not been used for {INACTIVITY_DAYS} days, or a day
+      after registering if it never signed anyone in.
+    </li>
+  </ul>
+
+  <h2>How to erase everything</h2>
+  <ul>
+    <li>
+      Ask your assistant to unlink: it logs the device out of WhatsApp and deletes your session, your chat ids and your
+      sign-in at once, and empties your messages from memory.
+    </li>
+    <li>
+      Or remove the device under Linked devices in WhatsApp on your phone: that ends the WhatsApp session at the next
+      connection, and the server then deletes the same data.
+    </li>
+    <li>
+      Ask the operator at <a href={`mailto:${OPERATOR_EMAIL}`}>{OPERATOR_EMAIL}</a> to disconnect you: your device is
+      logged out and every row about you is deleted from the live database at once.
+    </li>
+    <li>Stop using it: accounts unused for {INACTIVITY_DAYS} days are purged.</li>
+  </ul>
+  <p>Unlink and the operator's disconnection delete at once.</p>
+  <p>
+    The database lives on a persistent storage volume. The server makes no backups of its own, and the hosting provider
+    keeps no snapshots of the volume: deleted data does not remain in a copy.
+  </p>
+
+  <h2>Email waitlist</h2>
+  <p>
+    The hosted service currently runs read-only, with sending switched off, and its pairing page shows an optional
+    waitlist. If you use it, the service stores your email address and the time you signed up. It is used for one purpose: to write to you once, when
+    sending is available. It is stored in the server's SQLite file, is not linked to your account or your WhatsApp id, is
+    never logged, and is deleted after {WAITLIST_DAYS} days. To have it deleted sooner, write to{' '}
+    <a href={`mailto:${OPERATOR_EMAIL}`}>{OPERATOR_EMAIL}</a>.
+  </p>
+
+  <h2>Legal basis and recipients</h2>
+  <p>
+    Your data is processed only to provide the service you asked for: connecting your assistant to your WhatsApp account.
+    The waitlist rests on your consent.
+  </p>
+  <p>
+    It is handled by WhatsApp, which holds your account; by the assistant you connect; and by the hosting provider that
+    stores this service's database.
+  </p>
+
+  <h2>Your rights</h2>
+  <p>
+    You can ask for a copy of the data stored about you, in a portable format, or for its correction, restriction or
+    deletion, and you can object to its processing, by e-mail. People whose phone number or messages appear in your chats
+    have the same rights, and can write to the same address. If you think your data is mishandled, you can complain to the
+    CNIL, the French data protection authority, at <a href={CNIL_URL}>cnil.fr</a>.
+  </p>
+
+  <h2>This website</h2>
+  <p>
+    This website sets no cookies and runs no analytics. It loads nothing from another site: even its fonts are served from
+    the site itself. The "Support this free service" links lead to Ko-fi, a third-party site: nothing is sent to Ko-fi
+    unless you click.
+  </p>
+
+  <h2>Changes</h2>
+  <p>
+    When this policy changes, the date at the top changes too. The conditions of use are in the <a href="/terms"
+      >terms of service</a
+    >.
+  </p>
+</Legal>

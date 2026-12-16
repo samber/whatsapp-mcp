@@ -1,0 +1,112 @@
+---
+import Legal from '../layouts/Legal.astro';
+import {
+  INACTIVITY_DAYS,
+  LEGAL_UPDATED,
+  MAX_SEND_ITEMS,
+  NOT_AFFILIATED,
+  OPERATOR_EMAIL,
+  OPERATOR_NAME,
+  READS_PER_MINUTE,
+  SENDS_PER_DAY,
+  SENDS_PER_HOUR,
+  WRITES_PER_MINUTE,
+} from '../data/site';
+
+// Owner: these terms are a plain-language draft written from how the service behaves.
+// They are not legal advice. Have a lawyer read them if you want certainty.
+// (A JS comment: an HTML comment would be published in the page.)
+---
+
+<Legal
+  title="Terms of service"
+  description="Terms of service of the hosted WhatsApp MCP service: who can use it, the ban risk, what you authorize, acceptable use, liability, and the governing law."
+  path="/terms"
+  updated={LEGAL_UPDATED}
+>
+  <h2>Who provides the service</h2>
+  <p>
+    The service is provided by {OPERATOR_NAME}, an individual (the operator). It connects an AI assistant you choose, such
+    as Claude or ChatGPT, to your WhatsApp account as a linked device, like WhatsApp Web. Contact:{' '}
+    <a href={`mailto:${OPERATOR_EMAIL}`}>{OPERATOR_EMAIL}</a>.
+  </p>
+  <p>{NOT_AFFILIATED}</p>
+
+  <h2>It is unofficial, and your account can be banned</h2>
+  <p>
+    The service reaches WhatsApp through the unofficial whatsmeow client. WhatsApp's terms do not allow unofficial
+    clients: WhatsApp can restrict or ban an account that uses one, temporarily or for good. You use the service at your
+    own risk, and the operator is not liable for a restriction, a ban or the loss of an account. Link only an account you
+    can afford to lose.
+  </p>
+
+  <h2>Who can use it</h2>
+  <p>
+    Anyone with a WhatsApp account of their own can connect, and only their own: link your own account, never one you were
+    asked to link by someone else. The operator can refuse an account that breaks these terms.
+  </p>
+
+  <h2>What you authorize</h2>
+  <p>
+    When you connect an assistant, you let it act on your WhatsApp account through a linked device: list your chats, read
+    their recent messages and look up your contacts and groups. The hosted service currently runs read-only: it does not
+    send messages. Once sending is enabled for your account, you also let it send text messages from your account.
+    WhatsApp offers no narrower permission, so the access covers your whole account. You stay responsible for
+    what you ask it to do. A message sent through the service goes to a real person and cannot be recalled by this
+    service. Message content stays in memory only: a chat's messages are dropped 6 hours after the last
+    message was received, sent or fetched in that chat; what is stored on disk, and for how long, is in the{' '}
+    <a href="/privacy">privacy policy</a>: chat ids and the last message's id, direction and time stay until unlink,
+    session death or {INACTIVITY_DAYS} days of inactivity.
+  </p>
+
+  <h2>Acceptable use</h2>
+  <ul>
+    <li>
+      Stay within the limits: {READS_PER_MINUTE} reading calls and {WRITES_PER_MINUTE} writing calls per user per minute
+      and, once sending is enabled, at most {MAX_SEND_ITEMS} messages per call, {SENDS_PER_HOUR} messages per hour and {SENDS_PER_DAY} per day. The
+      service paces what it sends; it can slow down or refuse a call, and the assistant is then told to retry later.
+    </li>
+    <li>
+      Do not use the service for bulk, unsolicited or abusive messages, for spam, or to contact people who did not
+      expect to hear from you. Messaging people outside your contacts is the main reason WhatsApp bans accounts.
+    </li>
+    <li>Do not try to reach another person's data, or to disrupt the service.</li>
+    <li>Follow WhatsApp's terms as far as you can, knowing that an unofficial client breaks them, and the terms of your assistant's provider.</li>
+    <li>Follow the law, including the privacy of the people whose messages and numbers appear in your chats.</li>
+  </ul>
+
+  <h2>The service is provided as is</h2>
+  <p>
+    The service is free and comes with no promise of availability, of speed, or of backups. It can change, be interrupted
+    or be shut down. If it is shut down, a notice appears on this website. WhatsApp can also change its protocol at any
+    time and break the service. Messages can be missing from what your assistant reads: the server keeps no message store,
+    and a restart empties its memory.
+  </p>
+
+  <h2>Ending your use</h2>
+  <ul>
+    <li>
+      You can stop at any time: ask your assistant to unlink, remove the device under Linked devices in WhatsApp, or ask
+      the operator to disconnect you.
+    </li>
+    <li>The operator can suspend an account that breaks these terms or harms the service.</li>
+    <li>An account unused for {INACTIVITY_DAYS} days is purged automatically.</li>
+  </ul>
+  <p>What is kept about you, and for how long, is in the <a href="/privacy">privacy policy</a>.</p>
+
+  <h2>Liability</h2>
+  <p>
+    As far as the law allows, the operator is not liable for indirect damage, or for the loss of an account, of data or of
+    messages, that results from using the service. Nothing here limits rights that the law does not allow to be limited,
+    such as the rights of consumers.
+  </p>
+
+  <h2>Changes to these terms</h2>
+  <p>
+    The date at the top of this page shows the last change. If you keep using the service after a change, you accept the
+    new terms. If you do not, unlink your account.
+  </p>
+
+  <h2>Governing law</h2>
+  <p>These terms are governed by French law.</p>
+</Legal>

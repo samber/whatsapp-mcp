@@ -1,0 +1,548 @@
+/*
+ * Consent, error and app pages of the authorization server, drawn from the
+ * product's landing page: its header, footer, buttons and hero ribbon. Colours,
+ * type scale, spacing and radii come from the product's tokens.css, loaded
+ * before this file. The page CSP allows no inline style: every rule lives here.
+ */
+
+/* Defaults for a product that ships no tokens. :where() has no specificity,
+   so any value of the product's own :root wins over these. */
+:where(:root) {
+  color-scheme: light dark;
+
+  --desk: #ffffff;
+  --card: #ffffff;
+  --surface: #f6f8fa;
+  --ink: #111827;
+  --muted: #4b5563;
+  --red: #b42318;
+  --mark: #dbeafe;
+  --on-mark: #111827;
+  --mint: #2fd18b;
+  --on-mint: #0d253f;
+  --blue: #1d4ed8;
+  --on-blue: #ffffff;
+  --link: #1d4ed8;
+  --line: #e5e7eb;
+  --line-strong: #d1d5db;
+  --g1: #1d4ed8;
+  --g2: #7c3aed;
+  --g3: #db2777;
+  --g4: #ea580c;
+  --g5: #16a34a;
+
+  --font-text: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+
+  --step--1: 0.875rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.25rem;
+  --step-2: clamp(1.5rem, 1.25rem + 0.9vw, 1.9rem);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+  --space-6: 4rem;
+
+  --radius: 16px;
+  --radius-sm: 8px;
+  --shadow: 0 2px 5px -1px rgb(17 24 39 / 0.12), 0 1px 3px -1px rgb(0 0 0 / 0.08);
+  --shadow-lg: 0 30px 60px -12px rgb(17 24 39 / 0.25), 0 18px 36px -18px rgb(0 0 0 / 0.3);
+  --page-width: 75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root) {
+    --desk: #0b1220;
+    --card: #111a2b;
+    --surface: #0e1626;
+    --ink: #e5e9f0;
+    --muted: #9aa7b8;
+    --red: #ff7a6b;
+    --mark: #1e3a8a;
+    --on-mark: #dbeafe;
+    --blue: #3b5bdb;
+    --link: #93a8ff;
+    --line: #1f2a3d;
+    --line-strong: #2c3a52;
+    --shadow: 0 2px 5px -1px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 30px 60px -12px rgb(0 0 0 / 0.6), 0 18px 36px -18px rgb(0 0 0 / 0.5);
+  }
+}
+
+/* --- Base, as the site's global.css --- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* A column: header, the page centred in what is left, the footer at the bottom. */
+body {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--desk);
+  color: var(--ink);
+  /* "mcpauth text" is the product's font, declared above this file's rules when it ships one. */
+  font-family: 'mcpauth text', var(--font-text);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--step-2);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* The second half of a headline, in grey, on its own line: one statement, then its detail. */
+.soft {
+  color: var(--muted);
+}
+
+h1 .soft {
+  display: block;
+  margin-top: 0.35em;
+  font-size: 0.6em;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+p,
+ul {
+  margin: 0;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: var(--mark);
+  color: var(--on-mark);
+}
+
+.wrap {
+  width: 100%;
+  max-width: var(--page-width);
+  margin-inline: auto;
+  /* At least 16px of gutter on every screen. */
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* --- Buttons, as the site's: blue primary, outlined secondary, a slight lift on hover --- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 3rem;
+  padding: 0 1.25rem;
+  border: 1px solid var(--blue);
+  border-radius: var(--radius-sm);
+  background: var(--blue);
+  color: var(--on-blue);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.button:hover {
+  text-decoration: none;
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+
+.button:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.button.ghost {
+  border-color: var(--line-strong);
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* --- The hero's ribbon: the logo's colours swirling in a diagonal band behind the card --- */
+
+.ribbon {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: min(100%, 56rem);
+  overflow: hidden;
+  pointer-events: none;
+  /* On a phone, a band rising from the left edge to just under the header on the right. */
+  clip-path: polygon(0 34%, 100% 9%, 100% 62%, 0 88%);
+  /* Faded out before the footer instead of ending on a hard edge. */
+  mask-image: linear-gradient(to bottom, #000 45%, transparent 90%);
+}
+
+/* From tablet width, the landing page's own band: from the top right corner to the lower middle. */
+@media (min-width: 48rem) {
+  .ribbon {
+    clip-path: polygon(64% 0, 100% 0, 100% 100%, 36% 100%);
+  }
+}
+
+.swirl {
+  position: absolute;
+  inset: -40%;
+  background:
+    radial-gradient(circle at 25% 30%, var(--g1), transparent 42%),
+    radial-gradient(circle at 75% 25%, var(--g3), transparent 40%),
+    radial-gradient(circle at 70% 75%, var(--g5), transparent 42%),
+    radial-gradient(circle at 30% 72%, var(--g2), transparent 45%),
+    radial-gradient(circle at 52% 50%, var(--g4), transparent 40%),
+    linear-gradient(135deg, var(--g1), var(--g3), var(--g5));
+}
+
+/* Ambient brand motion: the colours drift, slowly enough to never pull the eye from the card. */
+@media (prefers-reduced-motion: no-preference) {
+  .swirl {
+    animation: swirl 40s linear infinite;
+  }
+}
+
+@keyframes swirl {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- Header, as the site's: the logo and the product name --- */
+
+.site-header .bar {
+  display: flex;
+  align-items: center;
+  min-height: 4.25rem;
+  padding-block: var(--space-2);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  color: var(--ink);
+  font-size: var(--step-1);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-decoration: none;
+}
+
+a.brand:hover {
+  text-decoration: none;
+}
+
+.brand img {
+  flex: none;
+}
+
+/* --- Footer, as the site's: a muted line, then the links --- */
+
+.site-footer {
+  border-top: 1px solid var(--line);
+  background: var(--desk);
+  font-size: var(--step--1);
+}
+
+.site-footer .bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  padding-block: var(--space-4);
+}
+
+.site-footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer ul a {
+  color: var(--muted);
+}
+
+.site-footer ul a:hover {
+  color: var(--ink);
+}
+
+/* --- The page: one card, centred on the desk --- */
+
+.stage {
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding-block: var(--space-3) var(--space-6);
+}
+
+@media (min-width: 48rem) {
+  .stage {
+    align-content: center;
+    padding-block: var(--space-4) var(--space-6);
+  }
+}
+
+.card {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+  width: min(100%, 30rem);
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  /* Also keeps a name's stacked marks inside the card. */
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-lg);
+}
+
+@media (min-width: 48rem) {
+  .card {
+    padding: var(--space-5);
+  }
+}
+
+/* The brand gradient as a thin edge on top of the card. */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, var(--g1), var(--g2), var(--g3), var(--g4), var(--g5));
+}
+
+/* The hero's load-in: the card rises once. */
+@media (prefers-reduced-motion: no-preference) {
+  .card {
+    animation: rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+/* --- Consent --- */
+
+/* The client and the product, linked. */
+.pair {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: var(--step-1);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tile.client {
+  border-color: transparent;
+  background: var(--mark);
+  color: var(--on-mark);
+}
+
+.bridge {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+}
+
+.bridge::before,
+.bridge::after {
+  content: '';
+  width: 0.9rem;
+  border-top: 2px dotted var(--line-strong);
+}
+
+.name {
+  overflow-wrap: anywhere;
+  /* Keeps a right-to-left name from reordering the text around it. */
+  unicode-bidi: isolate;
+}
+
+.grants {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  list-style: none;
+}
+
+.grants li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.15rem;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--on-mint);
+}
+
+/* Where the code goes: the one fact that tells an impostor apart, so it stands alone in a box. */
+.dest {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.label {
+  color: var(--muted);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.host {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-family: var(--font-mono);
+  /* A phone fits a 26-character scheme://host, such as cursor://anysphere.cursor-mcp, on one line. */
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 30rem) {
+  .host {
+    font-size: 1.05rem;
+  }
+}
+
+.host svg {
+  flex: none;
+  color: var(--link);
+}
+
+.actions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (min-width: 30rem) {
+  .actions {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.note,
+.next {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.note .name,
+.note strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* --- Error --- */
+
+.badge {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--red) 14%, var(--card));
+  color: var(--red);
+}
+
+.links {
+  display: grid;
+}
+
+@media (min-width: 30rem) {
+  .links {
+    justify-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

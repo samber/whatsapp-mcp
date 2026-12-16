@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "whatsapp": {
+      "type": "http",
+      "url": "https://mcp.whatsapp-mcp.samber.dev/mcp",
+      "oauth": {
+        "authServerMetadataUrl": "https://mcp.whatsapp-mcp.samber.dev/.well-known/oauth-authorization-server",
+        "scopes": "whatsapp"
+      }
+    }
+  }
+}

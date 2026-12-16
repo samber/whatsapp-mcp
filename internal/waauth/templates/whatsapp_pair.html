@@ -1,0 +1,51 @@
+{{define "title"}}Scan the code{{end}}
+
+{{/*
+The pairing page. It reloads itself (meta refresh, no script) to show the
+next QR code and to finish once WhatsApp confirms the link. The QR image is
+inline (data URI): the code never appears in a URL or on disk.
+*/}}
+{{define "main" -}}
+{{- if not .Data.Failed}}
+<meta http-equiv="refresh" content="{{.Data.Refresh}}">
+{{- end}}
+<section class="card" aria-labelledby="page-title">
+<h1 id="page-title">Link WhatsApp</h1>
+{{- if .Data.Failed}}
+<p class="message">The code expired before it was scanned, and the connection to WhatsApp was closed.</p>
+{{- if .Data.CanRestart}}
+<form class="actions" method="post" action="/oauth/whatsapp/link">
+<input type="hidden" name="id" value="{{.Data.ID}}">
+<input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+<input type="hidden" name="accept" value="yes">
+<button class="button" type="submit">Get a new code</button>
+</form>
+{{- else}}
+<p class="next">Start again from your assistant.</p>
+{{- end}}
+{{- else}}
+<ol class="grants">
+<li><span>Open WhatsApp on your phone.</span></li>
+<li><span>Go to Settings, then Linked devices, then Link a device.</span></li>
+<li><span>Scan this code. This page moves on by itself once the link is made.</span></li>
+</ol>
+{{- with .Data.QR}}
+<p><img class="qr" src="{{.}}" alt="QR code to scan with WhatsApp"></p>
+{{- else}}
+<p class="next" role="status">Preparing the code. This page reloads in a few seconds.</p>
+{{- end}}
+{{- with .Data.PhoneCode}}
+<p>Or, on your phone, choose Link with phone number instead and enter this code: <strong>{{.}}</strong></p>
+{{- end}}
+<form method="post" action="/oauth/whatsapp/phone">
+<input type="hidden" name="id" value="{{.Data.ID}}">
+<input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+<p><label>No camera? Get a code for your phone number <input type="tel" name="phone" maxlength="32" autocomplete="tel" placeholder="+33612345678"></label></p>
+{{- with .Data.PhoneError}}
+<p class="message" role="alert">{{.}}</p>
+{{- end}}
+<button class="button ghost" type="submit">Get a code</button>
+</form>
+{{- end}}
+</section>
+{{- end}}

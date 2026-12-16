@@ -1,0 +1,163 @@
+---
+import { siGithub } from 'simple-icons';
+import { fetchStarCount, formatStarCount } from '../data/github';
+import { DONATE_URL, REPO_URL } from '../data/site';
+
+// Privacy and terms live in the footer only; the header keeps the brand and GitHub.
+// A small count reads as weak social proof, so the badge stays hidden until the repository has more stars than this.
+const MIN_STARS_SHOWN = 100;
+const fetchedStars = await fetchStarCount();
+const stars = fetchedStars !== null && fetchedStars > MIN_STARS_SHOWN ? fetchedStars : null;
+const starLabel = stars === null ? null : formatStarCount(stars);
+---
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/">
+      <img src="/favicon.svg" alt="" width="40" height="40" />
+      <span>WhatsApp MCP</span>
+    </a>
+    <nav aria-label="Main">
+      <a class="button support" href={DONATE_URL} target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor">
+          <path
+            d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+          ></path>
+        </svg>
+        <span>Support this free service</span>
+      </a>
+      <a
+        class="button github"
+        href={REPO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={stars === null ? 'Source code on GitHub' : `Source code on GitHub, ${stars} stars`}
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">
+          <path d={siGithub.path} />
+        </svg>
+        <span>GitHub</span>
+        {
+          starLabel && (
+            <span class="stars" aria-hidden="true">
+              ★ {starLabel}
+            </span>
+          )
+        }
+      </a>
+    </nav>
+  </div>
+</header>
+
+<style>
+  /* Transparent and above the home page's gradient ribbon, which starts behind it. */
+  .site-header {
+    position: relative;
+    z-index: 2;
+  }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    min-height: 4.25rem;
+    padding-block: var(--space-2);
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    color: var(--ink);
+    font-size: var(--step-1);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: none;
+  }
+
+  nav {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    font-size: var(--step--1);
+    font-weight: 600;
+  }
+
+  /* Both header buttons share size, radius and hover motion: the button lifts and its icon grows. */
+  .button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.25rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow);
+    text-decoration: none;
+    transition:
+      transform 0.15s ease,
+      box-shadow 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .button:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .button:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .button svg {
+    flex: none;
+    transition: transform 0.2s ease;
+  }
+
+  .button:hover svg {
+    transform: scale(1.18);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .button,
+    .button svg {
+      transition: none;
+    }
+
+    .button:hover,
+    .button:hover svg {
+      transform: none;
+    }
+  }
+
+  .github {
+    gap: 0.45rem;
+    padding: 0 0.75rem;
+    background: var(--card);
+    color: var(--ink);
+  }
+
+  /* Solid coral, filled so the donation ask stands out on the white page and the gradient ribbon.
+     #d92d56 is --g3 (#ff4f81) darkened so white text reaches about 4.9:1. */
+  .support {
+    gap: 0.5rem;
+    padding: 0 1rem 0 0.8rem;
+    background: #d92d56;
+    color: #fff;
+  }
+
+  .stars {
+    margin-left: 0.15rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: var(--radius-sm);
+    /* GitHub's own star yellow, fixed in both themes; navy text on it is 8:1. */
+    background: #e3b341;
+    color: #0d253f;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
