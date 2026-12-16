@@ -74,8 +74,8 @@ Every flag can also be set with an environment variable of the same name, upperc
 | `--db-path` | `DB_PATH` | `./data/whatsapp-mcp.db` | SQLite file. One server instance only. Rollback journal: a network volume works. |
 | (environment only) | `ENCRYPTION_KEYS` | required for `serve`, `rekey` and `disconnect` | Comma-separated `keyid:base64` keys from `genkey`. The first one encrypts new data; the others still decrypt. |
 | `--message-retention` | `MESSAGE_RETENTION` | `6h` | Per-chat window after the chat's last message was received, sent or fetched, as a Go duration (`2h`, `90m`). A chat's buffered messages expire together once it has passed; reads do not extend it. Minimum `5m`, maximum `6h`: a value outside is refused at startup. |
-| `--read-only` | `READ_ONLY` | `false` | Exactly `true` or `false` (empty means `false`). `true` hides `send_messages` and refuses it if called anyway; the read tools and `unlink` stay. The pairing page then offers an optional email waitlist. A restart applies a change. |
-| `--read-only-allowlist` | `READ_ONLY_ALLOWLIST` | empty | Comma-separated E.164 numbers that keep `send_messages` when `READ_ONLY=true`, for example `+33612345678,+4915112345678`. At most 100. Ignored (with one warning that carries the count) when `READ_ONLY` is `false`. Matched against the account number WhatsApp proved at pairing, never against typed input. Numbers never appear in logs, metrics or errors: the configuration prints only their count. |
+| `--read-only` | `READ_ONLY` | `false` | Exactly `true` or `false` (empty means `false`). `true` hides `send_messages` and refuses it if called anyway; the read tools and `unlink` stay. Accounts that cannot send then see "Read and write" disabled on the page after pairing, with an optional email waitlist. A restart applies a change. |
+| `--read-only-allowlist` | `READ_ONLY_ALLOWLIST` | empty | Comma-separated E.164 numbers that keep `send_messages` when `READ_ONLY=true`, for example `+33612345678,+4915112345678`. At most 100. Ignored (with one warning that carries the count) when `READ_ONLY` is `false`. Matched against the account number WhatsApp proved at pairing, never against typed input; an allowlisted account may choose "Read and write" on the page after pairing. Numbers never appear in logs, metrics or errors: the configuration prints only their count. |
 | `--rate-limit-reads` | `RATE_LIMIT_READS` | `120` | Read requests per user per minute. A read served from memory spends nothing. |
 | `--rate-limit-writes` | `RATE_LIMIT_WRITES` | `30` | Write requests per user per minute: each message `send_messages` sends takes one. |
 | `--rate-limit-global` | `RATE_LIMIT_GLOBAL` | `300` | WhatsApp requests per minute across all users, so one instance stays at the pace of human-driven linked devices. Every bucket's burst equals its per-minute count. |
@@ -147,7 +147,7 @@ With `--metrics`, the endpoint serves these metrics, all prefixed `whatsapp_mcp_
 | `pairing_phone_code_refused_total` | `reason`: `rate`, `cooldown`, `full`. Linking-code requests refused before WhatsApp. |
 | `anchors_stored` | Gauge. Chat anchors on disk, all users; refreshed at start and after each anchor write. |
 | `anchors_dropped_total` | Invalid chat anchors refused since start. |
-| `waitlist_signups_total` | Accepted sign-ups of the pairing page's optional email list (read-only mode only). |
+| `waitlist_signups_total` | Accepted sign-ups of the optional email list on the page after pairing (shown to accounts that cannot send). |
 | `msgbuf_bytes` | Gauge. Accounted bytes of message content held in memory, all users: the strings plus 128 bytes of overhead per message. |
 | `msgbuf_messages` | Gauge. Messages held in memory, all users. |
 | `msgbuf_chats` | Gauge. Chats holding at least one message, all users. |

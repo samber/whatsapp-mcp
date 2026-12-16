@@ -79,6 +79,12 @@ func (u *stubUpstream) Finish(_ http.ResponseWriter, r *http.Request, _ *mcpauth
 		return mcpauth.FinishResult{}, err
 	}
 
+	// The user chose Read and write on the permission page, which this stub
+	// replaces; the server's own rules still decide what may be sent.
+	if err := u.st.SetScopes(r.Context(), user.ID, []string{store.ScopeRead, store.ScopeWrite}); err != nil {
+		return mcpauth.FinishResult{}, err
+	}
+
 	return mcpauth.FinishResult{UserID: user.ID}, nil
 }
 
@@ -484,9 +490,10 @@ func (pendingSessions) Session(context.Context, string) (wa.Session, error) {
 	return nil, wa.ErrNeedsPairing
 }
 
-// TestAuthConfig_ScopeSentenceFollowsReadOnly: the consent page promises
-// sending only when sending can happen.
-func TestAuthConfig_ScopeSentenceFollowsReadOnly(t *testing.T) {
+// TestAuthConfig_ScopeSentence: the consent page comes before pairing and reads
+// the same for every account and every server mode. It promises sending only
+// as conditional, and never names a number or an allowlist.
+func TestAuthConfig_ScopeSentence(t *testing.T) {
 	t.Parallel()
 
 	kr, err := crypto.ParseKeyring(testKeys)
@@ -494,44 +501,24 @@ func TestAuthConfig_ScopeSentenceFollowsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for readOnly, want := range map[bool]string{
-		false: "read and send messages in your WhatsApp account through a linked device",
-		true:  "read messages in your WhatsApp account through a linked device",
+	const want = "read messages in your WhatsApp account through a linked device, and send messages only if you allow it after linking and this server offers it for your account"
+
+	for name, mutate := range map[string]func(*config.Config){
+		"open":                func(*config.Config) {},
+		"read-only":           func(c *config.Config) { c.ReadOnly = true },
+		"read-only allowlist": func(c *config.Config) { c.ReadOnly, c.ReadOnlyAllowlist = true, []string{"+33612345678"} },
 	} {
 		cfg := servedConfig(t)
-		cfg.ReadOnly = readOnly
+		mutate(&cfg)
 
-		if got := authConfig(cfg, kr, nil, obs.NewMetrics(prometheus.NewRegistry())).ScopeSentence; got != want {
-			t.Errorf("read-only %v: scope sentence %q, want %q", readOnly, got, want)
+		got := authConfig(cfg, kr, nil, obs.NewMetrics(prometheus.NewRegistry())).ScopeSentence
+		if got != want {
+			t.Errorf("%s: scope sentence %q, want %q", name, got, want)
 		}
-	}
-}
 
-// TestAuthConfig_ScopeSentenceWithAllowlist: in read-only mode with an
-// allowlist, every account sees the same consent sentence. It mentions
-// sending as conditional, so an allowlisted account consents to it, and it
-// never reveals whether this account is on the list.
-func TestAuthConfig_ScopeSentenceWithAllowlist(t *testing.T) {
-	t.Parallel()
-
-	kr, err := crypto.ParseKeyring(testKeys)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg := servedConfig(t)
-	cfg.ReadOnly = true
-	cfg.ReadOnlyAllowlist = []string{"+33612345678"}
-
-	got := authConfig(cfg, kr, nil, obs.NewMetrics(prometheus.NewRegistry())).ScopeSentence
-	want := "read messages in your WhatsApp account through a linked device, and send messages when this server enables sending for your account"
-
-	if got != want {
-		t.Fatalf("scope sentence %q, want %q", got, want)
-	}
-
-	if strings.Contains(got, "612345678") {
-		t.Fatal("scope sentence names a number")
+		if strings.Contains(got, "612345678") || strings.Contains(strings.ToLower(got), "allowlist") {
+			t.Errorf("%s: scope sentence reveals the allowlist: %q", name, got)
+		}
 	}
 }
 

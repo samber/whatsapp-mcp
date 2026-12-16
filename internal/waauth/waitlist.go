@@ -32,14 +32,9 @@ const (
 	msgFull         = "The waitlist is full for now."
 )
 
-// serveWaitlist stores the email of the read-only waitlist form. The email
+// serveWaitlist stores the email of the waitlist form on the permission page. The email
 // is personal data: it is never logged, never echoed, never sent anywhere.
 func (u *Upstream) serveWaitlist(w http.ResponseWriter, r *http.Request) {
-	if !u.readOnly {
-		http.NotFound(w, r)
-		return
-	}
-
 	if !u.readForm(w, r, maxWaitlistBodyBytes) {
 		return
 	}
@@ -47,6 +42,16 @@ func (u *Upstream) serveWaitlist(w http.ResponseWriter, r *http.Request) {
 	s, pg := u.lookup(r, r.PostForm.Get(fieldID), r.PostForm.Get(fieldCSRF), true)
 	if pg != nil {
 		u.renderInfo(w, r, pg.status, pg)
+		return
+	}
+
+	u.mu.Lock()
+	choosing := s.state == stateChoosing
+	u.mu.Unlock()
+
+	// The form lives on the permission page of an account that cannot write.
+	if !choosing || u.canWriteAccount(s) {
+		http.NotFound(w, r)
 		return
 	}
 
@@ -60,24 +65,24 @@ func (u *Upstream) serveWaitlist(w http.ResponseWriter, r *http.Request) {
 	u.mu.Unlock()
 
 	if over {
-		u.renderWarning(w, r, http.StatusTooManyRequests, s, warningNotes{WaitlistError: msgTooMany})
+		u.renderPermission(w, r, http.StatusTooManyRequests, s, permissionNotes{WaitlistError: msgTooMany})
 		return
 	}
 
 	if r.PostForm.Get(fieldConsent) != valueYes {
-		u.renderWarning(w, r, http.StatusBadRequest, s, warningNotes{WaitlistError: msgConsent})
+		u.renderPermission(w, r, http.StatusBadRequest, s, permissionNotes{WaitlistError: msgConsent})
 		return
 	}
 
 	email, ok := normalizeEmail(r.PostForm.Get(fieldEmail))
 	if !ok {
-		u.renderWarning(w, r, http.StatusBadRequest, s, warningNotes{WaitlistError: msgEmailInvalid})
+		u.renderPermission(w, r, http.StatusBadRequest, s, permissionNotes{WaitlistError: msgEmailInvalid})
 		return
 	}
 
 	if !u.signups.AllowN(u.now(), 1) {
 		u.log.WarnContext(r.Context(), "waauth: waitlist submission refused", slog.String("reason", "rate"))
-		u.renderWarning(w, r, http.StatusTooManyRequests, s, warningNotes{WaitlistError: msgTooMany})
+		u.renderPermission(w, r, http.StatusTooManyRequests, s, permissionNotes{WaitlistError: msgTooMany})
 
 		return
 	}
@@ -85,7 +90,7 @@ func (u *Upstream) serveWaitlist(w http.ResponseWriter, r *http.Request) {
 	if err := u.waitlist.AddWaitlist(r.Context(), email, u.now()); err != nil {
 		if errors.Is(err, store.ErrWaitlistFull) {
 			u.log.WarnContext(r.Context(), "waauth: waitlist submission refused", slog.String("reason", "full"))
-			u.renderWarning(w, r, http.StatusServiceUnavailable, s, warningNotes{WaitlistError: msgFull})
+			u.renderPermission(w, r, http.StatusServiceUnavailable, s, permissionNotes{WaitlistError: msgFull})
 
 			return
 		}
@@ -101,7 +106,7 @@ func (u *Upstream) serveWaitlist(w http.ResponseWriter, r *http.Request) {
 		u.onSignup()
 	}
 
-	u.renderWarning(w, r, http.StatusOK, s, warningNotes{WaitlistDone: true})
+	u.renderPermission(w, r, http.StatusOK, s, permissionNotes{WaitlistDone: true})
 }
 
 // normalizeEmail trims and lowercases raw, then accepts it only as a bare

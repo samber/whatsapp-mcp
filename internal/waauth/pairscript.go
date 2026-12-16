@@ -19,25 +19,36 @@ const pollPlaceholder = "__POLL_MS__"
 // directly blanks it until the decode ends, which shows as a blink), swaps it
 // in once ready, and reloads the whole page
 // when the page's state changed (code ready, codes ran out) or the pairing
-// ended (204). Never use a backtick in it: it sits in a Go raw string.
+// ended (204). The first reload stops the polling: the reload claims the
+// finished pairing and may take longer than one period, and a second reload
+// would cancel its redirect and land on the already-claimed page. Never use a backtick in it: it sits in a Go raw string.
 const pairScriptSource = `(function () {
   var section = document.querySelector('[data-state]');
   var img = document.querySelector('img.qr');
   if (!section) { return; }
+  var timer = null;
+  var reloading = false;
+  var reload = function () {
+    if (reloading) { return; }
+    reloading = true;
+    clearInterval(timer);
+    location.reload();
+  };
   var poll = function () {
+    if (reloading) { return; }
     var url = new URL(location.href);
     url.searchParams.set('` + paramPoll + `', '1');
     fetch(url, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
-        if (res.status === 204 || !res.ok) { location.reload(); return null; }
+        if (res.status === 204 || !res.ok) { reload(); return null; }
         return res.text();
       })
       .then(function (body) {
-        if (body === null) { return; }
+        if (body === null || reloading) { return; }
         var doc = new DOMParser().parseFromString(body, 'text/html');
         var next = doc.querySelector('[data-state]');
         if (!next || next.getAttribute('data-state') !== section.getAttribute('data-state')) {
-          location.reload();
+          reload();
           return;
         }
         var nextImg = doc.querySelector('img.qr');
@@ -50,7 +61,7 @@ const pairScriptSource = `(function () {
       })
       .catch(function () {});
   };
-  setInterval(poll, ` + pollPlaceholder + `);
+  timer = setInterval(poll, ` + pollPlaceholder + `);
 })();`
 
 // pairScript is pairScriptSource with the poll period of qrRefreshSeconds.

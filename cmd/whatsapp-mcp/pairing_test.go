@@ -26,17 +26,18 @@ const (
 	e2eWait = 5 * time.Second
 )
 
-// waitForRedirect polls the pair page until it redirects, at most e2eWait.
-func waitForRedirect(b *conformance.Browser, pairURL string) conformance.Answer {
-	var back conformance.Answer
+// waitForPermissionPage polls the pair page until it shows the permission
+// form, at most e2eWait.
+func waitForPermissionPage(b *conformance.Browser, pairURL string) conformance.Answer {
+	var page conformance.Answer
 
 	for deadline := time.Now().Add(e2eWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if back = b.Get(pairURL); back.Status == http.StatusFound || back.Status == http.StatusSeeOther {
+		if page = b.Get(pairURL); strings.Contains(page.Body, `action="/oauth/whatsapp/permission"`) {
 			break
 		}
 	}
 
-	return back
+	return page
 }
 
 // scriptedPairing shows one QR code, then pairs as e2eAccount when the test
@@ -106,7 +107,15 @@ func TestApp_PairingSignInEndToEnd(t *testing.T) {
 
 	pc.events <- waauth.PairEvent{Kind: waauth.EventSuccess}
 
-	back := waitForRedirect(b, "/oauth/whatsapp/pair?"+url.Values{"id": {form.Get("id")}}.Encode())
+	pairURL := "/oauth/whatsapp/pair?" + url.Values{"id": {form.Get("id")}}.Encode()
+
+	// The link leads to the permission page; the user's answer ends the sign-in.
+	perm := waitForPermissionPage(b, pairURL)
+
+	_, answer := conformance.ConsentForm(t, perm)
+	answer.Set("scope", "write")
+
+	back := b.Post("/oauth/whatsapp/permission", answer)
 
 	loc := back.Location()
 	if loc == nil || !strings.HasPrefix(loc.String(), testClientRedirect) || loc.Query().Get("code") == "" {

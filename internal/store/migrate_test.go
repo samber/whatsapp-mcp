@@ -125,7 +125,7 @@ func TestUsersTableColumns(t *testing.T) {
 		t.Fatalf("table_info: %v", err)
 	}
 
-	want := []string{"id", "wa_jid", "device_jid", "created_at", "last_seen_at"}
+	want := []string{"id", "wa_jid", "device_jid", "created_at", "last_seen_at", "scopes"}
 	if !slices.Equal(got, want) {
 		t.Errorf("users columns = %v, want %v", got, want)
 	}

@@ -37,15 +37,10 @@ const (
 	// authScope is the only scope the authorization server grants.
 	authScope = "whatsapp"
 	// authScopeSentence completes the consent page's "It will be able to ...".
-	authScopeSentence = "read and send messages in your WhatsApp account through a linked device"
-	// authScopeSentenceReadOnly replaces it when READ_ONLY is true: the consent
-	// page never promises sending the server refuses.
-	authScopeSentenceReadOnly = "read messages in your WhatsApp account through a linked device"
-	// authScopeSentenceAllowlist replaces it when READ_ONLY is true with an
-	// allowlist: the page comes before pairing and is the same for every
-	// account, so sending is conditional and the sentence never tells whether
-	// this account is on the list.
-	authScopeSentenceAllowlist = "read messages in your WhatsApp account through a linked device, and send messages when this server enables sending for your account"
+	// The page comes before pairing and reads the same for every account:
+	// the user chooses read only or read and write after linking, and sending
+	// is not offered to every account.
+	authScopeSentence = "read messages in your WhatsApp account through a linked device, and send messages only if you allow it after linking and this server offers it for your account"
 	// authNextStep tells the user, under the consent buttons, what follows Allow.
 	authNextStep = "Next, you link WhatsApp to this server as a linked device."
 	// refreshTokenTTL is how long an unused refresh token lives (spec §6.4);
@@ -222,19 +217,10 @@ func authConfig(cfg config.Config, kr *crypto.Keyring, log *slog.Logger, metrics
 	// key stays listed (docs/self-hosting.md).
 	secret, rotated := kr.HMACSecrets(authSecretLabel)
 
-	scope := authScopeSentence
-
-	switch {
-	case cfg.ReadOnly && len(cfg.ReadOnlyAllowlist) > 0:
-		scope = authScopeSentenceAllowlist
-	case cfg.ReadOnly:
-		scope = authScopeSentenceReadOnly
-	}
-
 	return mcpauth.Config{
 		Issuer:         issuerOf(cfg),
 		Scope:          authScope,
-		ScopeSentence:  scope,
+		ScopeSentence:  authScopeSentence,
 		NextStep:       authNextStep,
 		RefreshTTL:     refreshTokenTTL,
 		EnableDCR:      cfg.EnableDCR,
@@ -328,6 +314,7 @@ func newApp(d appDeps) (*app, error) {
 	deps.Verifier, deps.ResourceMetadataURL = authSrv.Verifier(), authSrv.ResourceMetadataURL()
 	deps.Version, deps.Logger, deps.Metrics, deps.Draining = appVersion(), d.log, d.metrics, d.draining
 	deps.AccountJIDs = accountJIDs(d.st)
+	deps.Scopes = scopeReader(d.st)
 	mcpHandler := tools.NewHandler(deps)
 
 	return &app{
@@ -356,6 +343,16 @@ func sendSettings(cfg config.Config) (tools.Deps, error) {
 // accountJIDs is st as the endpoint's account lookup, nil (nullable) when no
 // store is wired: a nil *store.Store inside the interface would panic.
 func accountJIDs(st *store.Store) tools.AccountJIDs {
+	if st == nil {
+		return nil
+	}
+
+	return st
+}
+
+// scopeReader is st as the endpoint's scope lookup, nil (nullable) when no
+// store is wired, for the same reason as accountJIDs.
+func scopeReader(st *store.Store) tools.ScopeReader {
 	if st == nil {
 		return nil
 	}
