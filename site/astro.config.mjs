@@ -1,4 +1,5 @@
 import { defineConfig } from 'astro/config';
+import cloudflare from '@astrojs/cloudflare';
 import sitemap from '@astrojs/sitemap';
 import { LEGAL_UPDATED, SITE_URL } from './src/data/site.ts';
 
@@ -8,6 +9,11 @@ const SITE = SITE_URL;
 export default defineConfig({
   site: SITE,
   output: 'static',
+  // Cloudflare Workers host. Images are not transformed at runtime: the site ships no
+  // dynamic image route, so the default Images binding is not needed.
+  adapter: cloudflare({ imageService: 'passthrough' }),
+  // The adapter otherwise adds a SESSION KV binding; the site has no sessions.
+  session: false,
   // "/privacy" and "/terms" are the canonical paths, with no trailing slash:
   // the privacy URL registered with the assistant directories must stay valid.
   trailingSlash: 'never',

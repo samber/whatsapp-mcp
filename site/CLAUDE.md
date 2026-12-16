@@ -59,7 +59,10 @@ Run `check`, `test`, `build`, `verify` before every commit that touches `site/`.
 
 ## Status
 
-- Hosting not chosen. Deploy only once the server answers on the `mcp.` host, so the connector URL in the hero works.
+- Hosting: Cloudflare Workers Builds, deploy command `npx wrangler deploy`. Site uses `@astrojs/cloudflare` adapter (15+) with `cloudflare.config.ts` (Worker `whatsapp-mcp`, no bindings; `session: false` and `imageService: 'passthrough'` in `astro.config.mjs` keep KV and Images bindings out). Never add `wrangler.jsonc`: adapter throws on it without `cloudflare.config.ts`. Adapter needs `astro` 7.5+.
+- Build output: adapter writes to `.cloudflare/output/v1/workers/default/assets/` (git-ignored). `scripts/copy-assets.mjs`, chained in `npm run build`, replaces `dist/` with that folder so gates and CI keep reading `dist/`.
+- Local build in Claude Code sandbox: set `HOME` to writable directory (`HOME=/tmp/cfhome npm run build`); miniflare writes under `~/Library/Preferences/cloudflare`.
+- Deploy only once the server answers on the `mcp.` host, so the connector URL in the hero works.
 - The Go server renders no page: `GET /` redirects to `--site-url`, which must be this site's origin (spec section 5.1).
 - To change a hostname, edit `SITE_URL` and `MCP_URL` in `src/data/site.ts`, then `public/robots.txt` (`Sitemap:` line).
 - `public/favicon.svg` and its copy in `internal/brand/` are unchanged by the WhatsApp rewrite.
