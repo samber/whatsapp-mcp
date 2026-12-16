@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -168,5 +169,37 @@ func TestPermission_RepairReplacesScopes(t *testing.T) {
 
 	if got := scopesOf(t, h); !slices.Equal(got, []string{valueRead}) {
 		t.Errorf("scopes after the second pairing = %v, want [read]", got)
+	}
+}
+
+// TestPermission_ConcurrentAnswersClaimOnce: answers that arrive together, all
+// past the first state check, still claim the pairing once.
+func TestPermission_ConcurrentAnswersClaimOnce(t *testing.T) {
+	t.Parallel()
+
+	const answers = 8
+
+	h := newHarness(t, harnessOpts{})
+	b, page, f := h.pairPage()
+	f.succeed(testDeviceUser, 1)
+
+	perm := h.permissionAt(b, pairPath(stepForm(t, page)))
+
+	var wg sync.WaitGroup
+
+	for range answers {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			h.choose(b, perm, valueWrite)
+		}()
+	}
+
+	wg.Wait()
+
+	if _, _, _, adopted := f.counts(); len(adopted) != 1 {
+		t.Errorf("adopted %d times, want 1", len(adopted))
 	}
 }

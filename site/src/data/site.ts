@@ -149,7 +149,7 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Can it send messages for me?',
-    answer: `Not yet on the hosted service: it runs read-only, so sending is not available yet. The pairing page offers an optional email waitlist, used for one contact when sending opens. The software itself has a send tool, which anyone running their own copy can enable: it sends text only, at most ${MAX_SEND_ITEMS} messages per call, ${SEND_SPACING_SECONDS} seconds apart, to your own chats, contacts and groups, with no preview and no undo, and each account may send ${SENDS_PER_HOUR} messages per hour and ${SENDS_PER_DAY} per day.`,
+    answer: `Not yet on the hosted service: it runs read-only, so sending is not available yet. The page after pairing offers an optional email waitlist, used for one contact when sending opens. The software itself has a send tool, which anyone running their own copy can enable: it sends text only, at most ${MAX_SEND_ITEMS} messages per call, ${SEND_SPACING_SECONDS} seconds apart, to your own chats, contacts and groups, with no preview and no undo, and each account may send ${SENDS_PER_HOUR} messages per hour and ${SENDS_PER_DAY} per day.`,
   },
   {
     question: 'Do my contacts see that it reads their messages?',

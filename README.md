@@ -49,7 +49,7 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 - `to` is a chat id from the read tools, or a phone number with its country code. A recipient that is not one of your chats, contacts or groups is refused.
 - Every item gets its own result (`sent`, `failed`, `not_sent` or `duplicate`), never all or nothing. An item with a `ref` already used in the last 6 hours is not sent again, so retrying a timed-out call with the same refs cannot send twice.
 - Text only: no media. Sending sets no online or typing state and marks nothing as read.
-- A server can run read-only (`READ_ONLY=true`): `send_messages` is then hidden and refused, except for the accounts in `READ_ONLY_ALLOWLIST`. `connection_status` tells you whether sending is enabled for your account.
+- A server can run read-only (`READ_ONLY=true`): `send_messages` is then hidden and refused, except for the accounts in `READ_ONLY_ALLOWLIST`. After linking, you choose Read only or Read and write; Read and write is offered only to accounts that may send. `connection_status` tells you whether sending is enabled for your account.
 
 ## 🚀 Getting started
 

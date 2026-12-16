@@ -39,7 +39,7 @@ Each instance is its own OAuth 2.1 authorization server toward MCP clients, buil
 
 ## WhatsApp pairing
 
-- The authorization flow ends in a pairing step owned by this server. A warning page comes first: it says the client is unofficial, that WhatsApp can ban the account, and that the device appears under Linked devices. The QR code or the phone linking code appears only after the user accepts.
+- The authorization flow ends in a pairing step owned by this server. A warning page comes first: it says the client is unofficial, that WhatsApp can ban the account, and that the device appears under Linked devices. The QR code or the phone linking code appears only after the user accepts. Once WhatsApp confirms the link, a second page asks what the assistant may do: Read only, or Read and write (disabled for an account that may not send). A user who has not chosen has no scope, and every tool except `connection_status` and `unlink` is refused. The choice is stored per user as the scopes `read` and `write`.
 - Each pairing page is a slot held in memory for at most 10 minutes. A slot is bound to the browser by the cookie above and to its page by a step secret. An expired page, or one opened in another browser, shows a "start again" page and closes the pairing connection, so no stray device stays linked.
 - At most 1000 slots exist, 20 pairing connections run at once and one address holds at most 3 pairings (the address is the connection's, or the header named by `--trusted-proxy-header`, see [Self-hosting](self-hosting.md#reverse-proxy)). A full server answers "too many pairings".
 - The account's own WhatsApp id, proven by WhatsApp at pairing, is the user's identity. The first pairing creates the user; a later pairing of the same account signs the same user in, keeps the newer device and logs the older one out.
@@ -85,7 +85,7 @@ Consequences:
 - Per chat, in the table `chat_anchors`: `user_id`, `chat_jid`, `msg_id`, `from_me`, `ts` (the last message's time in seconds) and `updated_at`. At most 500 rows per user. Never text, names or media. They are written at most every 3 minutes in one batch, never replace a newer anchor of the same chat, and are deleted with the user: unlink, session death or 180 days of inactivity.
 - whatsmeow's tables of the same file: `whatsmeow_device`, `whatsmeow_identity_keys`, `whatsmeow_pre_keys`, `whatsmeow_sessions`, `whatsmeow_sender_keys`, `whatsmeow_app_state_sync_keys`, `whatsmeow_app_state_version`, `whatsmeow_app_state_mutation_macs`, `whatsmeow_contacts`, `whatsmeow_chat_settings`, `whatsmeow_message_secrets`, `whatsmeow_privacy_tokens`, `whatsmeow_lid_map`, `whatsmeow_nct_salt`. It needs them to decrypt. The two whatsmeow options that would write message text to disk (the decrypted-event buffer and the retry message store) stay off, and a test asserts it.
 - The authorization server's rows: clients, signatures of issued tokens, hashes of client assertion ids, and sign-ins in progress. A sign-in in progress holds its PKCE data for at most 10 minutes.
-- The optional email waitlist, when the server runs read-only: the email and the sign-up time, not linked to a user, deleted after 365 days. The email is never logged.
+- The optional email waitlist, shown on the page after pairing to accounts that cannot send: the email and the sign-up time, not linked to a user, deleted after 365 days. The email is never logged.
 
 ## What is kept in memory
 
