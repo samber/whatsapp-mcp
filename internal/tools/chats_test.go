@@ -106,6 +106,30 @@ func TestListChats_PartialListIsMarked(t *testing.T) {
 	}
 }
 
+// TestListChats_StoredListSaysThePhoneWasNotAsked: a list built from stored
+// chats is partial, and its note says why, so the assistant does not read
+// the missing unread counts as zeros.
+func TestListChats_StoredListSaysThePhoneWasNotAsked(t *testing.T) {
+	t.Parallel()
+
+	h := onlyChatTools(t)
+	h.sessions.sess.chats = func(context.Context, int) (wa.ChatList, error) {
+		return wa.ChatList{Chats: []wa.ChatSummary{{JID: testPersonChat, Title: nameCarol}}, Partial: true, Stored: true}, nil
+	}
+
+	var out listChatsOut
+
+	h.ok(toolListChats, map[string]any{}, &out)
+
+	if !out.Partial || out.RateLimited || out.Note != noteStoredChats {
+		t.Errorf("output = %+v, want partial true, not rate limited, and the stored-list note", out)
+	}
+
+	if !strings.Contains(out.Note, "phone was not asked") || !strings.Contains(out.Note, "unread") {
+		t.Errorf("note = %q, want it to say the phone was not asked and unread counts are missing", out.Note)
+	}
+}
+
 func TestListChats_EmptyListIsNotNull(t *testing.T) {
 	t.Parallel()
 

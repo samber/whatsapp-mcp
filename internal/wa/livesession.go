@@ -76,6 +76,9 @@ type liveSession struct {
 	late     map[string]int
 	banned   bool
 	banUntil time.Time
+	// groupsAt is the time of the last group refresh attempt of this session,
+	// zero before the first.
+	groupsAt time.Time
 	// wait is the phone request in flight, nil when none.
 	wait *phoneWait
 }
@@ -362,10 +365,26 @@ func clamp(v, def, maxV int) int {
 }
 
 func (s *liveSession) chats(ctx context.Context, limit int) (ChatList, error) {
+	s.refreshGroupsIfStale(ctx)
+
 	if err := s.acquire(ctx); err != nil {
 		return ChatList{}, err
 	}
 	defer s.release()
+
+	// Until the phone has answered on this connection, the chats the server
+	// already holds answer the call: a list needs no phone request, which keeps
+	// the traffic to WhatsApp to what a read of a chat needs. Only a server that
+	// knows no chat asks the phone.
+	s.mu.Lock()
+	answered := s.fillOK
+	s.mu.Unlock()
+
+	if !answered {
+		if list, ok := s.storedChats(ctx, limit); ok {
+			return list, nil
+		}
+	}
 
 	if err := s.fillOnce(ctx); err != nil {
 		return ChatList{}, err
@@ -376,7 +395,10 @@ func (s *liveSession) chats(ctx context.Context, limit int) (ChatList, error) {
 	s.mu.Unlock()
 
 	if ok {
-		return ChatList{Chats: summaries(s.m.buf.Chats(s.userID, limit))}, nil
+		list := summaries(s.m.buf.Chats(s.userID, limit))
+		s.resolveTitles(ctx, list)
+
+		return ChatList{Chats: list}, nil
 	}
 
 	return s.partialChats(ctx, limit)
@@ -499,6 +521,8 @@ func (s *liveSession) partialChats(ctx context.Context, limit int) (ChatList, er
 		return ChatList{}, ErrPhoneUnavailable
 	}
 
+	s.resolveTitles(ctx, l.out)
+
 	return ChatList{Chats: l.out, Partial: true}, nil
 }
 
@@ -528,7 +552,7 @@ func (s *liveSession) anchorChats(ctx context.Context) ([]ChatSummary, error) {
 
 	out := make([]ChatSummary, 0, len(anchors))
 	for _, a := range anchors {
-		out = append(out, ChatSummary{JID: a.ChatJID, IsGroup: isGroupJID(a.ChatJID)})
+		out = append(out, ChatSummary{JID: a.ChatJID, IsGroup: isGroupJID(a.ChatJID), LastMessageAt: time.Unix(a.TS, 0)})
 	}
 
 	return out, nil

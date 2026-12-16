@@ -1031,10 +1031,8 @@ func TestChats_FillFailureReturnsPartial(t *testing.T) {
 	userID, _ := f.linkUser(t, "0001")
 	ctx := context.Background()
 
-	if _, err := f.st.UpsertAnchors(ctx, userID, []store.Anchor{{ChatJID: testOtherChat, MsgID: "a1", TS: testNowTS}}); err != nil {
-		t.Fatalf("UpsertAnchors: %v", err)
-	}
-
+	// No stored anchor and no buffered chat: the phone is asked, and when it
+	// does not answer, the contacts stand in for the list.
 	s, c := f.live(t, userID)
 	c.ContactsMap = map[types.JID]types.ContactInfo{testChatJID(): {Found: true, FullName: "Carol"}}
 
@@ -1043,12 +1041,12 @@ func TestChats_FillFailureReturnsPartial(t *testing.T) {
 		t.Fatalf("Chats: %v", err)
 	}
 
-	if !list.Partial || len(list.Chats) != 2 {
-		t.Fatalf("Chats = %+v, want a partial list of the stored anchor and the contact", list)
+	if !list.Partial || list.Stored || len(list.Chats) != 1 {
+		t.Fatalf("Chats = %+v, want a partial list of the contact, not a stored one", list)
 	}
 
-	if list.Chats[0].JID != testOtherChat || list.Chats[1].Title != "Carol" {
-		t.Errorf("Chats = %+v, want the anchor first, then the contact", list.Chats)
+	if list.Chats[0].Title != "Carol" || c.Count(watest.CallRequestRecentChats) != 1 {
+		t.Errorf("Chats = %+v, recent-chats requests = %d; want the contact and one request", list.Chats, c.Count(watest.CallRequestRecentChats))
 	}
 }
 
