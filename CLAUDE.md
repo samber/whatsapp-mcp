@@ -28,7 +28,7 @@
 - `internal/obs`: Prometheus metrics, namespace `whatsapp_mcp`; `msgbuf.go` registers `msgbuf_*` gauges and counters.
 - `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
   - `whatsmeow.go`: whatsmeow `sqlstore` container on second `*sql.DB` over same file.
-  - `anchors.go`: atomic, never-regressing anchor upsert.
+  - `anchors.go`: atomic, never-regressing anchor upsert. `users.scopes`: space-separated `read` `write`, empty until the permission page; migration 004 gave existing users both.
   - `Open` refuses database recording migration this binary does not embed (`ErrUnknownMigration`); never delete such file.
 - `internal/wa`: seam between tools and whatsmeow. Tools see `Session`, `Provider`, sentinel errors only.
   - `manager.go`: one live client per user, lazy connect, idle disconnect (30 min), cap 200 live sessions, session death handling, unlink.
@@ -37,9 +37,9 @@
   - `recipient.go`: phone number and JID parsing. `logadapter.go`: whatsmeow logs to slog, text hidden above debug.
   - `securestore/`: wrapper sealing six whatsmeow blob columns. `watest/`: fake client for tests.
   - `noreceipts_test.go`: AST gate (Conventions).
-- `internal/waauth`: pairing upstream behind `mcpauth`: warning page, then QR or phone-number code, sign-in keyed by paired account JID. Pairing slot lives 10 minutes (`slotTTL`). Routes under `/oauth/whatsapp/`.
+- `internal/waauth`: pairing upstream behind `mcpauth`: warning page, then QR or phone-number code, permission page (`permission.go`: Read only, or Read and write when `CanWrite` allows, plus the waitlist form), sign-in keyed by paired account JID. The claim saves the chosen scopes. Pairing slot lives 10 minutes (`slotTTL`). Routes under `/oauth/whatsapp/`.
   - Refusals tied to a known slot (expired, busy, too many starts, start failed) show a button to `Pending.AuthorizeURL()`, which replays the client's authorize request. Pages for an unknown browser or step offer no button (`withRetry`).
-- `internal/tools`: MCP server and 7 tools. Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `status.go` (`connection_status`, `unlink`), `send.go`; `writeaccess.go` decides per account whether `send_messages` is listed and allowed.
+- `internal/tools`: MCP server and 7 tools. Every tool needs the user's `read` scope, or `write` when it writes; only `connection_status` and `unlink` are `Unscoped`. A user with no scope is refused (`scopeGate`). Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `status.go` (`connection_status`, `unlink`), `send.go`; `writeaccess.go` decides per account whether `send_messages` is listed and allowed.
 - `internal/web`: HTTP mux: `/mcp` on every method (bearer challenge), OAuth routes, `GET /` redirect to `--site-url`, `GET /.well-known/openai-apps-challenge` only with `--openai-apps-challenge`, metrics basic auth. Renders no page.
 - `plugin/claude/`: Claude directory plugin bundle: `.claude-plugin/plugin.json`, `.mcp.json`, `README.md`.
   - MCP server only; no `LICENSE` or icon file of its own (`"license": "MIT"` in `plugin.json`).
