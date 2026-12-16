@@ -18,10 +18,17 @@ const (
 	// pairClientName is the companion name WhatsApp shows in Linked devices;
 	// WhatsApp only accepts "Browser (OS)" with common browsers and systems.
 	pairClientName = "Chrome (Linux)"
+	// deviceOSName is the name WhatsApp lists for a device paired by QR code;
+	// it is free text there, unlike the phone-number flow's pairClientName.
+	deviceOSName = "WhatsApp MCP"
 	// pairEventBuffer lets the QR stream run ahead of the step's watcher by a
 	// few events; whatsmeow sends at most a handful per pairing.
 	pairEventBuffer = 8
 )
+
+// deviceOSVersion is the version WhatsApp lists beside deviceOSName; it only
+// has to be a valid triple.
+var deviceOSVersion = [3]uint32{0, 1, 0}
 
 // Fixed reasons of a failed pairing, safe to log.
 const (
@@ -39,6 +46,8 @@ const (
 // pairing never asks the phone for the whole history.
 func NewPairingClients(devices *securestore.Container, kr *crypto.Keyring, m *wa.Manager, log *slog.Logger) func() (PairingClient, error) {
 	wastore.DeviceProps.RequireFullSync = new(false)
+
+	wastore.SetOSInfo(deviceOSName, deviceOSVersion)
 
 	return func() (PairingClient, error) {
 		cli, err := wa.NewClient(devices.NewDevice(), kr, log)
@@ -127,8 +136,8 @@ func (p *whatsmeowPairing) DeviceJID() (types.JID, bool) {
 }
 
 // Adopt implements PairingClient.
-func (p *whatsmeowPairing) Adopt(ctx context.Context, userID string) error {
-	return p.m.AdoptWhatsmeow(ctx, userID, p.cli)
+func (p *whatsmeowPairing) Adopt(ctx context.Context, userID, prevDevice string) error {
+	return p.m.AdoptWhatsmeow(ctx, userID, prevDevice, p.cli)
 }
 
 // Logout implements PairingClient.

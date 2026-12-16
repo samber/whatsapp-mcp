@@ -109,8 +109,9 @@ type PairingClient interface {
 	// DeviceJID is the paired device, once EventSuccess arrived.
 	DeviceJID() (types.JID, bool)
 	// Adopt hands the connected device over to the session manager as
-	// userID's session.
-	Adopt(ctx context.Context, userID string) error
+	// userID's session. prevDevice is the device the user had before, "" for
+	// none: it is logged out of the account when no live session held it.
+	Adopt(ctx context.Context, userID, prevDevice string) error
 	Logout(ctx context.Context) error
 	Disconnect()
 }
@@ -480,7 +481,7 @@ func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.J
 		return "", fmt.Errorf("waauth: store device: %w", err)
 	}
 
-	if err := c.Adopt(ctx, user.ID); err != nil {
+	if err := c.Adopt(ctx, user.ID, prev); err != nil {
 		restoreScopes()
 
 		// Point the user back at the device it had, unless another path stored
@@ -494,8 +495,8 @@ func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.J
 	}
 
 	if prev != "" && prev != device {
-		// The replaced device's local rows go; a live session of it was logged
-		// out by Adopt. An idle one may still be listed on the phone.
+		// The replaced device's local rows go; Adopt logged it out of the
+		// account, live or idle, as far as WhatsApp answered in time.
 		if err := u.users.DeleteDevice(ctx, prev); err != nil {
 			u.log.WarnContext(ctx, "waauth: delete of the replaced device failed, left to the orphan sweep",
 				slog.String("user_id", user.ID), slog.String("error_type", logerr.Type(err)))

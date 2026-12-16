@@ -149,6 +149,46 @@ func TestClaim_SameAccountSerialized(t *testing.T) {
 	}
 }
 
+// TestClaim_AdoptGetsPreviousDevice: the claim tells Adopt which device the
+// account had, so an idle one is logged out; a first pairing passes none.
+func TestClaim_AdoptGetsPreviousDevice(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{})
+	ctx := context.Background()
+
+	first := h.pairedTab(2)
+	if ans := h.choose(first.b, first.perm, valueRead); ans.Status != http.StatusSeeOther {
+		t.Fatalf("first claim = %d, want the redirect to the client", ans.Status)
+	}
+
+	u, err := h.st.UserByJIDOrID(ctx, "+"+testDeviceUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := h.pairedTab(3)
+	if ans := h.choose(second.b, second.perm, valueRead); ans.Status != http.StatusSeeOther {
+		t.Fatalf("second claim = %d, want the redirect to the client", ans.Status)
+	}
+
+	first.f.mu.Lock()
+	got1 := append([]string(nil), first.f.prevDevices...)
+	first.f.mu.Unlock()
+
+	second.f.mu.Lock()
+	got2 := append([]string(nil), second.f.prevDevices...)
+	second.f.mu.Unlock()
+
+	if !slices.Equal(got1, []string{""}) {
+		t.Errorf("first pairing got previous devices %q, want one empty", got1)
+	}
+
+	if !slices.Equal(got2, []string{u.DeviceJID}) {
+		t.Errorf("second pairing got previous devices %q, want [%s]", got2, u.DeviceJID)
+	}
+}
+
 // TestClaim_FailedAdoptKeepsNewerDevice: a failed adoption restores the
 // previous device only if no newer device was stored meanwhile.
 func TestClaim_FailedAdoptKeepsNewerDevice(t *testing.T) {

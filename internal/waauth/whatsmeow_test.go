@@ -74,8 +74,13 @@ func TestNewPairingClients_NewDeviceNoFullSync(t *testing.T) {
 	})
 
 	wastore.DeviceProps.RequireFullSync = new(true)
+	wastore.DeviceProps.Os = new("whatsmeow")
 
 	factory := NewPairingClients(devices, kr, m, log)
+
+	if os := wastore.DeviceProps.GetOs(); os != "WhatsApp MCP" {
+		t.Errorf("device name = %q, want %q: it is what the phone lists under Linked devices", os, "WhatsApp MCP")
+	}
 
 	if v := wastore.DeviceProps.RequireFullSync; v == nil || *v {
 		t.Errorf("RequireFullSync = %v, want false", v)

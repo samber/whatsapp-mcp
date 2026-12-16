@@ -154,7 +154,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'Do my contacts see that it reads their messages?',
     answer:
-      'This server never marks a message as read and never sends an online or typing signal, so reading does not change what your contacts see in the chat. The device also appears in your phone\u2019s Linked devices list as Chrome (Linux). Do not assume that your contacts can never notice the linked device.',
+      'This server never marks a message as read and never sends an online or typing signal, so reading does not change what your contacts see in the chat. The device also appears in your phone\u2019s Linked devices list as WhatsApp MCP (QR code) or Chrome (Linux) (phone linking code). Do not assume that your contacts can never notice the linked device.',
   },
   {
     question: 'Is it free?',

@@ -60,7 +60,7 @@ func (p *scriptedPairing) DeviceJID() (types.JID, bool) {
 	return types.NewADJID(e2eAccount, 0, 5), true
 }
 
-func (p *scriptedPairing) Adopt(_ context.Context, userID string) error {
+func (p *scriptedPairing) Adopt(_ context.Context, userID, _ string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
