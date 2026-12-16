@@ -659,6 +659,13 @@ func (m *Manager) Status(ctx context.Context, userID string) (Status, error) {
 // pairings of one account keep only the newer device. It may exceed the live
 // cap: refusing would waste a pairing the user just completed.
 func (m *Manager) Adopt(ctx context.Context, userID string, c client) error {
+	return m.adopt(ctx, userID, "", c)
+}
+
+// adopt is Adopt plus prevDevice, the device the user paired before ("" for
+// none). With no live session to replace, that device is logged out by
+// connecting it, so the phone's Linked devices list keeps only the new one.
+func (m *Manager) adopt(ctx context.Context, userID, prevDevice string, c client) error {
 	if m.draining() {
 		return ErrShuttingDown
 	}
@@ -696,14 +703,40 @@ func (m *Manager) Adopt(ctx context.Context, userID string, c client) error {
 
 			oc.Disconnect()
 		}
+	} else if prevDevice != "" {
+		m.logoutIdleDevice(ctx, userID, prevDevice)
 	}
 
 	return nil
 }
 
-// AdoptWhatsmeow is Adopt for a client built with NewClient.
-func (m *Manager) AdoptWhatsmeow(ctx context.Context, userID string, cli *whatsmeow.Client) error {
-	return m.Adopt(ctx, userID, whatsmeowClient{cli: cli})
+// logoutIdleDevice logs out device devJID, which has no live session (idle
+// disconnect, server restart), within LogoutWait. A failure is only logged:
+// the new pairing already succeeded, and the phone may keep listing the old
+// device until the user removes it.
+func (m *Manager) logoutIdleDevice(ctx context.Context, userID, devJID string) {
+	logoutCtx, cancel := context.WithTimeout(ctx, m.cfg.LogoutWait)
+	defer cancel()
+
+	c, err := loadClient(logoutCtx, m.devices, m.kr, m.newClient, devJID)
+	if err == nil {
+		err = logoutDevice(logoutCtx, c)
+	}
+
+	// The phone already removed it, or its rows are gone: nothing is listed.
+	if err == nil || errors.Is(err, ErrDeviceAlreadyUnlinked) || errors.Is(err, ErrNeedsPairing) {
+		return
+	}
+
+	// Only the error's type: whatsmeow's errors can name the device.
+	m.log.WarnContext(ctx, "logout of the replaced idle device failed, the phone may still list it",
+		slog.String("user_id", userID), slog.String("error_type", logerr.Type(err)))
+}
+
+// AdoptWhatsmeow is Adopt for a client built with NewClient. prevDevice is the
+// device JID the user paired before, "" for none.
+func (m *Manager) AdoptWhatsmeow(ctx context.Context, userID, prevDevice string, cli *whatsmeow.Client) error {
+	return m.adopt(ctx, userID, prevDevice, whatsmeowClient{cli: cli})
 }
 
 // UnlinkResult tells what unlink could do on WhatsApp's side. With neither

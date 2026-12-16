@@ -53,6 +53,8 @@ type fakePairing struct {
 	disconnects int
 	logouts     int
 	adopted     []string
+	// prevDevices holds the previous device each Adopt was given.
+	prevDevices []string
 	phones      []string
 	adoptErr    error
 	phoneErr    error
@@ -101,7 +103,7 @@ func (f *fakePairing) DeviceJID() (types.JID, bool) {
 	return *f.jid, true
 }
 
-func (f *fakePairing) Adopt(_ context.Context, userID string) error {
+func (f *fakePairing) Adopt(_ context.Context, userID, prevDevice string) error {
 	f.mu.Lock()
 	gate, entered := f.adoptGate, f.adoptEntered
 	f.mu.Unlock()
@@ -119,6 +121,7 @@ func (f *fakePairing) Adopt(_ context.Context, userID string) error {
 	}
 
 	f.adopted = append(f.adopted, userID)
+	f.prevDevices = append(f.prevDevices, prevDevice)
 
 	return nil
 }
