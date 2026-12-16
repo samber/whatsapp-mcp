@@ -4,5 +4,8 @@
 <section class="card notice" aria-labelledby="page-title">
 <h1 id="page-title">{{.Data.Title}}</h1>
 <p class="message">{{.Data.Message}}</p>
+{{- with .Data.RetryURL}}
+<p class="links"><a class="button" href="{{.}}">{{$.Data.RetryLabel}}</a></p>
+{{- end}}
 </section>
 {{- end}}

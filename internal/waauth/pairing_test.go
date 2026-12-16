@@ -7,6 +7,7 @@ import (
 	"errors"
 	"html"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -484,4 +485,56 @@ func TestPair_WorksWithoutWaitlist(t *testing.T) {
 	f.succeed(testDeviceUser, 1)
 
 	eventually(t, "resume", func() bool { return b.Get(pairPath(form)).Status == http.StatusSeeOther })
+}
+
+// retryButtonHref matches the retry button's link in an error page.
+var retryButtonHref = regexp.MustCompile(`<a class="button" href="([^"]+)">` + retryLabel)
+
+// TestPairing_ExpiredPageOffersToStartAgain: the expiry page carries a button
+// that replays the client's authorization request, which reaches the consent
+// page again.
+func TestPairing_ExpiredPageOffersToStartAgain(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{})
+	b, pair, _ := h.pairPage()
+	form := stepForm(t, pair)
+
+	h.clock.advance(slotTTL)
+
+	a := b.Get(pairPath(form))
+	if a.Status != http.StatusBadRequest {
+		t.Fatalf("after expiry = %d, want 400: %s", a.Status, a.Body)
+	}
+
+	m := retryButtonHref.FindStringSubmatch(a.Body)
+	if m == nil {
+		t.Fatalf("expiry page has no retry button: %s", a.Body)
+	}
+
+	href := html.UnescapeString(m[1])
+	if !strings.HasPrefix(href, h.srv.URL+"/oauth/authorize?") || !strings.Contains(href, "client_id="+h.clientID) {
+		t.Fatalf("retry link = %q, want the client's authorization request", href)
+	}
+
+	if again := b.Get(href); again.Status != http.StatusOK || !strings.Contains(again.Body, "consent") {
+		t.Fatalf("retry link answered %d, want the consent page: %s", again.Status, again.Body)
+	}
+}
+
+// TestPairing_UnknownPageOffersNoRetry: a page opened in the wrong browser
+// proves nothing about its sign-in, so it offers no button.
+func TestPairing_UnknownPageOffersNoRetry(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, harnessOpts{})
+	_, pair, _ := h.pairPage()
+	form := stepForm(t, pair)
+
+	other := conformance.NewBrowser(t, h.srv.URL)
+
+	a := other.Get(pairPath(form))
+	if a.Status != http.StatusBadRequest || strings.Contains(a.Body, retryLabel) {
+		t.Errorf("foreign browser got %d, want 400 without a retry button: %s", a.Status, a.Body)
+	}
 }

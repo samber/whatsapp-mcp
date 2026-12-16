@@ -190,6 +190,9 @@ type slot struct {
 	cancel context.CancelFunc
 	// jid is the paired device, set in statePaired.
 	jid types.JID
+	// retryURL replays the client's authorization request, for the retry
+	// button of a refusal; empty when the step has none. Not a secret.
+	retryURL string
 	// qr is the current QR payload and qrPNG its image, rendered once per
 	// code. Secrets: never logged, never in a URL, never on disk.
 	qr    string
@@ -326,11 +329,11 @@ func (u *Upstream) Finish(w http.ResponseWriter, r *http.Request, p *mcpauth.Pen
 		return mcpauth.FinishResult{}, errKindNotSupported
 	}
 
-	s, err := u.openSlot(p.ID)
+	s, err := u.openSlot(p.ID, p.AuthorizeURL())
 	if err != nil {
 		u.log.WarnContext(r.Context(), "waauth: pairing step refused", slog.String("reason", "too_many_steps"))
 		w.Header().Set("Retry-After", retryAfterSeconds(capRetryAfter))
-		u.renderInfo(w, r, http.StatusTooManyRequests, pageBusy)
+		u.renderInfo(w, r, http.StatusTooManyRequests, withRetry(pageBusy, p.AuthorizeURL()))
 
 		return mcpauth.FinishResult{}, err
 	}
@@ -342,7 +345,7 @@ func (u *Upstream) Finish(w http.ResponseWriter, r *http.Request, p *mcpauth.Pen
 }
 
 // openSlot creates the step of pending sign-in id.
-func (u *Upstream) openSlot(id string) (*slot, error) {
+func (u *Upstream) openSlot(id, retryURL string) (*slot, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
@@ -352,7 +355,7 @@ func (u *Upstream) openSlot(id string) (*slot, error) {
 
 	s := &slot{
 		id: id, tag: rand.Text(), secret: rand.Text(), csrf: rand.Text(),
-		deadline: u.now().Add(slotTTL), state: stateWarning,
+		deadline: u.now().Add(slotTTL), state: stateWarning, retryURL: retryURL,
 	}
 	u.slots[id] = s
 
@@ -394,7 +397,7 @@ func (u *Upstream) lookup(r *http.Request, id, csrf string, form bool) (*slot, *
 		u.mu.Unlock()
 		u.closeSlot(r.Context(), s)
 
-		return nil, pageExpired
+		return nil, withRetry(pageExpired, s.retryURL)
 	}
 
 	u.mu.Unlock()

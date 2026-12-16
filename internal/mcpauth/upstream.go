@@ -34,7 +34,17 @@ type Pending struct {
 	// deadline is fixed when the sign-in starts; later steps never extend it.
 	deadline time.Time
 	appData  []byte
+	// authorizeURL replays the client's authorization request; empty for the
+	// app's own kinds and for a Pending an app built by hand.
+	authorizeURL string
 }
+
+// AuthorizeURL returns the URL that replays the authorization request this MCP
+// sign-in serves: opening it starts a fresh sign-in for the same client, with
+// the same PKCE challenge and state, so an app can offer "try again" after a
+// refusal. It is empty for the app's own kinds. The request holds no secret:
+// every value is in the URL the client first sent the browser to.
+func (p *Pending) AuthorizeURL() string { return p.authorizeURL }
 
 // SetAppData stores the app's own data in the pending sign-in: Start's state
 // for Finish, or an app step's state for its resumption. It is stored

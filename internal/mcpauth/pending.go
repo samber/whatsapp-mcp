@@ -108,6 +108,9 @@ func (s *Server) takePending(ctx context.Context, id, stage string) (*Pending, *
 	}
 
 	p := &Pending{ID: id, Kind: rec.Kind, form: st.Form, csrf: st.CSRF, deadline: st.Deadline, appData: rec.AppData}
+	if rec.Kind == KindMCP {
+		p.authorizeURL = s.cfg.Issuer + pathAuthorize + "?" + st.Form.Encode()
+	}
 
 	if st.Stage != stage {
 		s.log.InfoContext(ctx, "mcpauth: pending sign-in used at the wrong step",
