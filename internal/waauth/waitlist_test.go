@@ -2,9 +2,11 @@ package waauth
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,11 +15,6 @@ import (
 )
 
 const (
-	// waitlistNotice is the read-only notice without an allowlist, word for word.
-	waitlistNotice = "Sending is disabled for now on every account. Leave your email and we will contact you when sending is active."
-	// waitlistNoticeAllowlist is the read-only notice when an allowlist lets
-	// some accounts send; the same text for every visitor.
-	waitlistNoticeAllowlist = "Sending is disabled for now on most accounts. Leave your email and we will contact you when sending is active."
 	// waitlistThanks is the confirmation the waitlist form answers with.
 	waitlistThanks = "Thank you. We will email you once when sending is available."
 )
@@ -56,7 +53,7 @@ func waitlistHarness(t *testing.T) (*harness, *recordingWaitlist) {
 	t.Helper()
 
 	rec := &recordingWaitlist{}
-	h := newHarness(t, harnessOpts{readOnly: true, waitlist: rec})
+	h := newHarness(t, harnessOpts{noWrite: true, waitlist: rec})
 	rec.next = h.st
 
 	return h, rec
@@ -72,7 +69,7 @@ func TestWaitlist_StoresNormalizedEmail(t *testing.T) {
 	t.Parallel()
 
 	h, rec := waitlistHarness(t)
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 
 	a := submit(t, b, page, fieldEmail, "  A@B.co ", fieldConsent, valueYes)
 	if a.Status != http.StatusOK || !strings.Contains(a.Body, waitlistThanks) {
@@ -92,7 +89,7 @@ func TestWaitlist_DuplicateIsSuccess(t *testing.T) {
 	t.Parallel()
 
 	h, rec := waitlistHarness(t)
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 
 	var first conformance.Answer
 
@@ -119,7 +116,7 @@ func TestWaitlist_InvalidEmailsRefused(t *testing.T) {
 
 	for _, in := range []string{"", "a@", "Name <a@b.co>", long, "a@bé.co", "a@xn--b.coé", "   ", "a b@c.co", "(c) a@b.co"} {
 		h, rec := waitlistHarness(t)
-		b, page := h.signIn()
+		b, page := h.permissionPage()
 
 		a := submit(t, b, page, fieldEmail, in, fieldConsent, valueYes)
 		if a.Status != http.StatusBadRequest || !strings.Contains(a.Body, "name@example.com") {
@@ -136,7 +133,7 @@ func TestWaitlist_ExactLimitAccepted(t *testing.T) {
 	t.Parallel()
 
 	h, rec := waitlistHarness(t)
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 	email := strings.Repeat("a", 64) + "@" + strings.Repeat("b", 254-64-1-len(".co")) + ".co"
 
 	if len(email) != maxEmailBytes {
@@ -153,7 +150,7 @@ func TestWaitlist_RequiresConsentCheckbox(t *testing.T) {
 	t.Parallel()
 
 	h, rec := waitlistHarness(t)
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 
 	for _, consent := range []string{"", "no", "on"} {
 		kv := []string{fieldEmail, "a@b.co"}
@@ -176,14 +173,14 @@ func TestWaitlist_WrongCookieRefused(t *testing.T) {
 	t.Parallel()
 
 	h, rec := waitlistHarness(t)
-	_, page := h.signIn()
+	_, page := h.permissionPage()
 	stranger := conformance.NewBrowser(t, h.srv.URL)
 
 	if a := submit(t, stranger, page, fieldEmail, "a@b.co", fieldConsent, valueYes); a.Status != http.StatusBadRequest {
 		t.Errorf("waitlist from another browser = %d, want 400", a.Status)
 	}
 
-	b, page2 := h.signIn()
+	b, page2 := h.permissionPage()
 	if a := submit(t, b, page2, fieldEmail, "a@b.co", fieldConsent, valueYes, fieldCSRF, "wrong"); a.Status != http.StatusBadRequest {
 		t.Errorf("waitlist with a wrong CSRF value = %d, want 400", a.Status)
 	}
@@ -197,7 +194,7 @@ func TestWaitlist_NotShownWhenNotReadOnly(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t, harnessOpts{})
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 
 	for _, banned := range []string{pathWaitlist, "Sending is disabled", "email"} {
 		if strings.Contains(page.Body, banned) {
@@ -214,8 +211,8 @@ func TestWaitlist_NotShownWhenNotReadOnly(t *testing.T) {
 func TestWaitlist_FullRefusesNew(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, harnessOpts{readOnly: true, waitlist: fullWaitlist{}})
-	b, page := h.signIn()
+	h := newHarness(t, harnessOpts{noWrite: true, waitlist: fullWaitlist{}})
+	b, page := h.permissionPage()
 
 	a := submit(t, b, page, fieldEmail, "a@b.co", fieldConsent, valueYes)
 	if a.Status != http.StatusServiceUnavailable || strings.Contains(a.Body, waitlistThanks) {
@@ -227,7 +224,7 @@ func TestWaitlist_PerSlotAndBodyLimits(t *testing.T) {
 	t.Parallel()
 
 	h, rec := waitlistHarness(t)
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 
 	for i := range maxWaitlistPerSlot {
 		if a := submit(t, b, page, fieldEmail, "a@b.co", fieldConsent, valueYes); a.Status != http.StatusOK {
@@ -239,7 +236,7 @@ func TestWaitlist_PerSlotAndBodyLimits(t *testing.T) {
 		t.Errorf("4th submission = %d, want 429", a.Status)
 	}
 
-	b2, page2 := h.signIn()
+	b2, page2 := h.permissionPage()
 
 	a := submit(t, b2, page2, fieldEmail, "e@f.co", fieldConsent, valueYes, "pad", strings.Repeat("x", maxWaitlistBodyBytes))
 	if a.Status != http.StatusRequestEntityTooLarge {
@@ -256,12 +253,21 @@ func TestWaitlist_PerSlotAndBodyLimits(t *testing.T) {
 func TestWaitlist_GlobalRate(t *testing.T) {
 	t.Parallel()
 
-	h, rec := waitlistHarness(t)
+	// Every request comes from a new address: the pairing cap per address
+	// would otherwise stop the test before the waitlist bucket.
+	var n atomic.Int64
+
+	rec := &recordingWaitlist{}
+	h := newHarness(t, harnessOpts{noWrite: true, waitlist: rec, remoteAddr: func() string {
+		i := n.Add(1)
+		return fmt.Sprintf("10.%d.%d.1:4444", i/250, i%250)
+	}})
+	rec.next = h.st
 
 	accepted, refused := 0, 0
 
 	for range waitlistPerMinute + 2 {
-		b, page := h.signIn()
+		b, page := h.permissionPage()
 
 		switch submit(t, b, page, fieldEmail, "a@b.co", fieldConsent, valueYes).Status {
 		case http.StatusOK:
@@ -280,7 +286,7 @@ func TestWaitlist_EmailNeverInLogs(t *testing.T) {
 	t.Parallel()
 
 	h, _ := waitlistHarness(t)
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 
 	submit(t, b, page, fieldEmail, "secret.person@example.org", fieldConsent, valueYes)
 	submit(t, b, page, fieldEmail, "Bad <secret.other@example.org>", fieldConsent, valueYes)
@@ -290,60 +296,60 @@ func TestWaitlist_EmailNeverInLogs(t *testing.T) {
 	}
 }
 
-func TestFinish_ReadOnlyNoticeNeutralWording(t *testing.T) {
+func TestPermissionPage_BlockedAccountSeesWaitlistAndDisabledWrite(t *testing.T) {
 	t.Parallel()
 
 	h, _ := waitlistHarness(t)
-	_, page := h.signIn()
+	_, page := h.permissionPage()
 
 	for _, want := range []string{
-		waitlistNotice, `action="/oauth/whatsapp/waitlist"`, `type="email"`,
+		`action="/oauth/whatsapp/permission"`, `value="read" checked`, `value="write" disabled`,
+		`action="/oauth/whatsapp/waitlist"`, `type="email"`,
 		"I agree to be contacted once, by email, when sending is available", "365 days",
 	} {
 		if !strings.Contains(page.Body, want) {
-			t.Errorf("read-only warning page lacks %q", want)
+			t.Errorf("permission page of a blocked account lacks %q", want)
 		}
 	}
 
-	for _, banned := range []string{"allowlist", "your account can", "<script"} {
-		if strings.Contains(strings.ToLower(page.Body), strings.ToLower(banned)) {
-			t.Errorf("read-only warning page contains %q", banned)
+	for _, banned := range []string{"allowlist", "<script"} {
+		if strings.Contains(strings.ToLower(page.Body), banned) {
+			t.Errorf("permission page contains %q", banned)
 		}
 	}
 }
 
-// TestFinish_SendingNoticePerMode: the notice states what is true in each
-// mode, and never which accounts may send.
-func TestFinish_SendingNoticePerMode(t *testing.T) {
+// TestPermissionPage_AllowedAccountHasNoWaitlist: an account that may write
+// sees both choices enabled and no waitlist form.
+func TestPermissionPage_AllowedAccountHasNoWaitlist(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]struct {
-		opts   harnessOpts
-		want   string
-		absent []string
-	}{
-		"read-only with allowlist":    {harnessOpts{readOnly: true, sendAllowlist: true}, waitlistNoticeAllowlist, []string{"every account"}},
-		"read-only without allowlist": {harnessOpts{readOnly: true}, waitlistNotice, []string{"most accounts"}},
-		"sending enabled":             {harnessOpts{sendAllowlist: true}, "", []string{"Sending is disabled", pathWaitlist}},
+	h := newHarness(t, harnessOpts{})
+	_, page := h.permissionPage()
+
+	if !strings.Contains(page.Body, `value="write">`) || strings.Contains(page.Body, `value="write" disabled`) {
+		t.Errorf("Read and write is not enabled: %s", page.Body)
 	}
 
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	for _, banned := range []string{pathWaitlist, `type="email"`} {
+		if strings.Contains(page.Body, banned) {
+			t.Errorf("permission page of an allowed account contains %q", banned)
+		}
+	}
+}
 
-			h := newHarness(t, tc.opts)
-			_, page := h.signIn()
+// TestWarningPage_NoSendingNotice: the warning page comes before pairing, when
+// the account is unknown, so it carries no sending notice and no waitlist.
+func TestWarningPage_NoSendingNotice(t *testing.T) {
+	t.Parallel()
 
-			if tc.want != "" && !strings.Contains(page.Body, tc.want) {
-				t.Errorf("warning page lacks %q", tc.want)
-			}
+	h := newHarness(t, harnessOpts{noWrite: true})
+	_, page := h.signIn()
 
-			for _, banned := range append(tc.absent, "allowlist", "your account can") {
-				if strings.Contains(strings.ToLower(page.Body), strings.ToLower(banned)) {
-					t.Errorf("warning page contains %q", banned)
-				}
-			}
-		})
+	for _, banned := range []string{"Sending is disabled", pathWaitlist, `type="email"`} {
+		if strings.Contains(page.Body, banned) {
+			t.Errorf("warning page contains %q", banned)
+		}
 	}
 }
 
@@ -354,7 +360,7 @@ func TestWaitlist_SignupHookCounts(t *testing.T) {
 	n := 0
 	h.up.onSignup = func() { n++ }
 
-	b, page := h.signIn()
+	b, page := h.permissionPage()
 	submit(t, b, page, fieldEmail, "a@b.co", fieldConsent, valueYes)
 	submit(t, b, page, fieldEmail, "bad", fieldConsent, valueYes)
 

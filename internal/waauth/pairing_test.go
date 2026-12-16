@@ -8,6 +8,7 @@ import (
 	"html"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,12 +131,11 @@ func TestPair_SuccessResumesWithUserID(t *testing.T) {
 
 	f.succeed(testDeviceUser, 7)
 
-	var end conformance.Answer
+	end := h.finishPairing(b, pairPath(form), valueRead)
 
-	eventually(t, "resume", func() bool {
-		end = b.Get(pairPath(form))
-		return end.Status == http.StatusSeeOther
-	})
+	if end.Status != http.StatusSeeOther {
+		t.Fatalf("permission answer = %d, want the redirect to the client", end.Status)
+	}
 
 	loc := end.Location()
 	if loc == nil || !strings.HasPrefix(loc.String(), testRedirect) || loc.Query().Get("code") == "" {
@@ -154,6 +154,8 @@ func TestPair_SuccessResumesWithUserID(t *testing.T) {
 	if _, _, l, adopted := f.counts(); len(adopted) != 1 || adopted[0] != u.ID || l != 0 {
 		t.Errorf("adopted %v (logouts %d), want [%s] and no logout", adopted, l, u.ID)
 	}
+
+	wantScopes(t, h, u.ID, valueRead)
 
 	if logs := h.logs.String(); strings.Contains(logs, testDeviceUser) {
 		t.Error("the paired number reached the logs")
@@ -174,7 +176,10 @@ func TestPair_RepairKeepsUserAndReplacesDevice(t *testing.T) {
 		form := stepForm(t, pair)
 
 		f.succeed(testDeviceUser, dev)
-		eventually(t, "resume", func() bool { return b.Get(pairPath(form)).Status == http.StatusSeeOther })
+
+		if end := h.finishPairing(b, pairPath(form), valueRead); end.Status != http.StatusSeeOther {
+			t.Fatalf("permission answer = %d, want the redirect", end.Status)
+		}
 
 		_, _, _, adopted := f.counts()
 		ids = append(ids, adopted...)
@@ -213,9 +218,9 @@ func TestPair_PollKeepsPairingForTheNavigation(t *testing.T) {
 		t.Errorf("second poll = %d, want 204 again: a poll never claims", got.Status)
 	}
 
-	end := b.Get(pairPath(form))
+	end := h.finishPairing(b, pairPath(form), valueRead)
 	if loc := end.Location(); end.Status != http.StatusSeeOther || loc == nil || loc.Query().Get("code") == "" {
-		t.Errorf("navigation after polls = %d %v, want the redirect to the client with a code", end.Status, loc)
+		t.Errorf("answer after polls = %d %v, want the redirect to the client with a code", end.Status, loc)
 	}
 }
 
@@ -228,7 +233,9 @@ func TestPair_RefreshAfterResumeShowsDone(t *testing.T) {
 
 	f.succeed(testDeviceUser, 2)
 
-	eventually(t, "resume", func() bool { return b.Get(pairPath(form)).Status == http.StatusSeeOther })
+	if end := h.finishPairing(b, pairPath(form), valueRead); end.Status != http.StatusSeeOther {
+		t.Fatalf("permission answer = %d, want the redirect", end.Status)
+	}
 
 	again := b.Get(pairPath(form))
 	if again.Status != http.StatusOK || !strings.Contains(again.Body, "WhatsApp is linked") {
@@ -255,12 +262,7 @@ func TestPair_AdoptFailureLogsDeviceOut(t *testing.T) {
 
 	f.succeed(testDeviceUser, 2)
 
-	var end conformance.Answer
-
-	eventually(t, "resume attempt", func() bool {
-		end = b.Get(pairPath(form))
-		return end.Status != http.StatusOK
-	})
+	end := h.finishPairing(b, pairPath(form), valueRead)
 
 	if end.Status != http.StatusBadRequest {
 		t.Errorf("resume with a refused adoption = %d, want the step-failed page (400)", end.Status)
@@ -475,16 +477,19 @@ func TestPair_FailedOffersNewCode(t *testing.T) {
 	}
 }
 
-func TestPair_WorksWithoutWaitlist(t *testing.T) {
+// TestPair_BlockedAccountPairsWithReadOnly: the waitlist is optional.
+func TestPair_BlockedAccountPairsWithReadOnly(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, harnessOpts{readOnly: true})
+	h := newHarness(t, harnessOpts{noWrite: true})
 	b, pair, f := h.pairPage()
 	form := stepForm(t, pair)
 
 	f.succeed(testDeviceUser, 1)
 
-	eventually(t, "resume", func() bool { return b.Get(pairPath(form)).Status == http.StatusSeeOther })
+	if end := h.finishPairing(b, pairPath(form), valueRead); end.Status != http.StatusSeeOther {
+		t.Fatalf("permission answer = %d, want the redirect", end.Status)
+	}
 }
 
 // retryButtonHref matches the retry button's link in an error page.
@@ -536,5 +541,14 @@ func TestPairing_UnknownPageOffersNoRetry(t *testing.T) {
 	a := other.Get(pairPath(form))
 	if a.Status != http.StatusBadRequest || strings.Contains(a.Body, retryLabel) {
 		t.Errorf("foreign browser got %d, want 400 without a retry button: %s", a.Status, a.Body)
+	}
+}
+
+// wantScopes requires the scopes stored for userID to be exactly want.
+func wantScopes(t *testing.T, h *harness, userID string, want ...string) {
+	t.Helper()
+
+	if got, err := h.st.Scopes(context.Background(), userID); err != nil || !slices.Equal(got, want) {
+		t.Errorf("stored scopes = %v, %v; want %v", got, err, want)
 	}
 }

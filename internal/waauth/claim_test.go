@@ -55,6 +55,8 @@ type pairedTab struct {
 	b    *conformance.Browser
 	form string
 	f    *fakePairing
+	// perm is the permission page of the step.
+	perm conformance.Answer
 }
 
 func (h *harness) pairedTab(dev uint8) pairedTab {
@@ -66,7 +68,16 @@ func (h *harness) pairedTab(dev uint8) pairedTab {
 	f.succeed(testDeviceUser, dev)
 	eventually(h.t, "paired", func() bool { return h.up.slotState(form.Get(fieldID)) == statePaired })
 
-	return pairedTab{b: b, form: pairPath(form), f: f}
+	path := pairPath(form)
+
+	// Reaching the permission page is the browser's navigation after the
+	// link; answering it is what claims the pairing.
+	perm := b.Get(path)
+	if !strings.Contains(perm.Body, `action="`+pathPermission+`"`) {
+		h.t.Fatalf("paired tab got %d, want the permission page: %s", perm.Status, perm.Body)
+	}
+
+	return pairedTab{b: b, form: path, f: f, perm: perm}
 }
 
 // TestClaim_SameAccountSerialized: two pairings of one account claimed at
@@ -87,11 +98,11 @@ func TestClaim_SameAccountSerialized(t *testing.T) {
 
 	doneA, doneB := make(chan conformance.Answer, 1), make(chan conformance.Answer, 1)
 
-	go func() { doneA <- a.b.Get(a.form) }()
+	go func() { doneA <- h.choose(a.b, a.perm, valueRead) }()
 
 	<-aEntered
 
-	go func() { doneB <- b.b.Get(b.form) }()
+	go func() { doneB <- h.choose(b.b, b.perm, valueRead) }()
 
 	// While A's adoption is held, B's claim must not reach Adopt.
 	time.Sleep(300 * time.Millisecond)
@@ -164,7 +175,7 @@ func TestClaim_FailedAdoptKeepsNewerDevice(t *testing.T) {
 
 	done := make(chan conformance.Answer, 1)
 
-	go func() { done <- tab.b.Get(tab.form) }()
+	go func() { done <- h.choose(tab.b, tab.perm, valueRead) }()
 
 	<-entered
 
@@ -199,7 +210,7 @@ func TestClaim_SweepDuringAdoptDoesNotLogOut(t *testing.T) {
 
 	done := make(chan conformance.Answer, 1)
 
-	go func() { done <- tab.b.Get(tab.form) }()
+	go func() { done <- h.choose(tab.b, tab.perm, valueRead) }()
 
 	<-entered
 

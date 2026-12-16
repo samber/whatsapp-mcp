@@ -13,9 +13,10 @@ import (
 
 // Page template names, one file each in templates/.
 const (
-	tmplWarning = "whatsapp_warning.html"
-	tmplPair    = "whatsapp_pair.html"
-	tmplInfo    = "whatsapp_error.html"
+	tmplWarning    = "whatsapp_warning.html"
+	tmplPair       = "whatsapp_pair.html"
+	tmplPermission = "whatsapp_permission.html"
+	tmplInfo       = "whatsapp_error.html"
 
 	// dataURIPNG prefixes the inline QR image.
 	dataURIPNG = "data:image/png;base64,"
@@ -105,19 +106,30 @@ var (
 type warningNotes struct {
 	// AcceptError: the risk box was not ticked.
 	AcceptError bool
+}
+
+// permissionNotes are the messages a re-rendered permission page carries.
+type permissionNotes struct {
+	// ScopeError explains a refused choice; empty when none.
+	ScopeError string
 	// WaitlistDone: the email was taken.
 	WaitlistDone bool
 	// WaitlistError explains a refused email; empty when none.
 	WaitlistError string
 }
 
+// permissionView is the data of the permission page.
+type permissionView struct {
+	ID, CSRF string
+	// CanWrite: this account may choose "Read and write".
+	CanWrite bool
+	permissionNotes
+}
+
 // warningView is the data of the warning page.
 type warningView struct {
 	ID, CSRF  string
 	Retention string
-	ReadOnly  bool
-	// SendAllowlist: some accounts keep sending; see Deps.SendAllowlist.
-	SendAllowlist bool
 	warningNotes
 }
 
@@ -166,8 +178,7 @@ func (u *Upstream) renderInfo(w http.ResponseWriter, r *http.Request, status int
 
 func (u *Upstream) renderWarning(w http.ResponseWriter, r *http.Request, status int, s *slot, notes warningNotes) {
 	u.render(w, r, status, tmplWarning, warningView{
-		ID: s.id, CSRF: s.csrf, Retention: retentionWords(u.retention), ReadOnly: u.readOnly,
-		SendAllowlist: u.sendAllowlist, warningNotes: notes,
+		ID: s.id, CSRF: s.csrf, Retention: retentionWords(u.retention), warningNotes: notes,
 	})
 }
 

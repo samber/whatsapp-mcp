@@ -122,6 +122,10 @@ func (a Allowlist) matchesAccount(accountJID string) bool {
 	return ok
 }
 
+// Allows reports whether the account JID belongs to an allowlisted number
+// (see matchesAccount).
+func (a Allowlist) Allows(accountJID string) bool { return a.matchesAccount(accountJID) }
+
 // sendRegistered reports whether send_messages is registered at all: always
 // outside read-only mode, and in read-only mode only for an allowlist, whose
 // accounts may call it.

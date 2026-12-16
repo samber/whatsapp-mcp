@@ -64,10 +64,11 @@ const (
 	stepCookiePrefix = "wa_pairing_"
 	cookiePath       = "/oauth/whatsapp"
 
-	pathLink     = cookiePath + "/link"
-	pathPair     = cookiePath + "/pair"
-	pathPhone    = cookiePath + "/phone"
-	pathWaitlist = cookiePath + "/waitlist"
+	pathLink       = cookiePath + "/link"
+	pathPair       = cookiePath + "/pair"
+	pathPhone      = cookiePath + "/phone"
+	pathWaitlist   = cookiePath + "/waitlist"
+	pathPermission = cookiePath + "/permission"
 
 	fieldID      = "id"
 	fieldCSRF    = "csrf"
@@ -75,6 +76,10 @@ const (
 	fieldPhone   = "phone"
 	fieldEmail   = "email"
 	fieldConsent = "consent"
+	// fieldScope names the permission choice: valueRead or valueWrite.
+	fieldScope = "scope"
+	valueRead  = "read"
+	valueWrite = "write"
 	// valueYes is the value of a ticked confirmation box.
 	valueYes = "yes"
 
@@ -97,13 +102,16 @@ const (
 	stateFailed
 	// statePaired: WhatsApp confirmed the link; waiting for the browser.
 	statePaired
+	// stateChoosing: the browser reached the permission page; the user has
+	// not chosen what to allow yet.
+	stateChoosing
 	// stateDone: the sign-in was handed back to the authorization server.
 	stateDone
 )
 
 // holdsSocket reports whether a slot in state s counts toward the caps.
 func (s slotState) holdsSocket() bool {
-	return s == stateStarting || s == statePairing || s == statePaired
+	return s == stateStarting || s == statePairing || s == statePaired || s == stateChoosing
 }
 
 var (
@@ -115,6 +123,8 @@ var (
 // userStore is what a claim needs from the store; *store.Store implements it.
 type userStore interface {
 	UpsertUser(ctx context.Context, waJID string) (store.User, error)
+	Scopes(ctx context.Context, userID string) ([]string, error)
+	SetScopes(ctx context.Context, userID string, scopes []string) error
 	SetDevice(ctx context.Context, userID, deviceJID string) (string, error)
 	CompareAndSetDevice(ctx context.Context, userID, expected, device string) (bool, error)
 	DeleteDevice(ctx context.Context, deviceJID string) error
@@ -144,12 +154,11 @@ type Deps struct {
 	// Issuer is the authorization server's origin, Callback its upstream
 	// callback path: Start sends the browser there.
 	Issuer, Callback string
-	// ReadOnly shows the sending-disabled notice and the waitlist form.
-	ReadOnly bool
-	// SendAllowlist: READ_ONLY_ALLOWLIST names accounts that keep sending, so
-	// the notice says sending is disabled on most accounts rather than on
-	// every one. The page reads the same for every visitor.
-	SendAllowlist bool
+	// CanWrite says whether the paired account may choose "Read and write"
+	// on the permission page: the account JID WhatsApp proved, never typed
+	// input. Nil (nullable) lets every account choose it. An account it
+	// refuses sees the choice disabled and the waitlist form.
+	CanWrite func(accountJID string) bool
 	// Retention is the message retention window the warning page states.
 	// Required.
 	Retention time.Duration
@@ -190,6 +199,9 @@ type slot struct {
 	cancel context.CancelFunc
 	// jid is the paired device, set in statePaired.
 	jid types.JID
+	// scopes are what the user chose on the permission page; saved with the
+	// claim.
+	scopes []string
 	// retryURL replays the client's authorization request, for the retry
 	// button of a refusal; empty when the step has none. Not a secret.
 	retryURL string
@@ -209,16 +221,14 @@ type slot struct {
 
 // Upstream is the WhatsApp pairing upstream of the authorization server.
 type Upstream struct {
-	st       *store.Store
-	waitlist WaitlistStore
-	issuer   string
-	callback string
-	readOnly bool
-	// sendAllowlist: some accounts keep sending in read-only mode.
-	sendAllowlist bool
-	retention     time.Duration
-	newClient     func() (PairingClient, error)
-	onSignup      func()
+	st        *store.Store
+	waitlist  WaitlistStore
+	issuer    string
+	callback  string
+	canWrite  func(accountJID string) bool
+	retention time.Duration
+	newClient func() (PairingClient, error)
+	onSignup  func()
 	// users is the store claims go through: Store, replaced in tests.
 	users        userStore
 	proxyHeader  string
@@ -286,7 +296,7 @@ func New(d Deps) *Upstream {
 
 	return &Upstream{
 		st: d.Store, waitlist: d.Waitlist, issuer: d.Issuer, callback: d.Callback,
-		readOnly: d.ReadOnly, sendAllowlist: d.SendAllowlist, retention: d.Retention, newClient: d.NewPairingClient,
+		canWrite: d.CanWrite, retention: d.Retention, newClient: d.NewPairingClient,
 		onSignup: d.WaitlistSignup, users: users, proxyHeader: d.TrustedProxyHeader,
 		phoneRefused: d.PhoneCodeRefused, phoneSecret: secret,
 		phoneCodes: rate.NewLimiter(rate.Every(time.Minute/phoneCodesPerMinute), phoneCodeBurst),
@@ -312,6 +322,7 @@ func (u *Upstream) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+pathLink, u.serveLink)
 	mux.HandleFunc("GET "+pathPair, u.servePair)
 	mux.HandleFunc("POST "+pathPhone, u.servePhone)
+	mux.HandleFunc("POST "+pathPermission, u.servePermission)
 	mux.HandleFunc("POST "+pathWaitlist, u.serveWaitlist)
 }
 
@@ -431,7 +442,7 @@ func (u *Upstream) closeSlot(ctx context.Context, s *slot) {
 	}
 
 	// A client with a device id is paired, whether or not the browser came
-	// back for it (statePaired, or stateDone with a failed claim).
+	// back for it (statePaired, stateChoosing, or stateDone with a failed claim).
 	c, paired := s.client, s.client != nil && !s.jid.IsEmpty()
 	s.client = nil
 	s.state = stateNone

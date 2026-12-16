@@ -2,9 +2,7 @@
 
 {{/*
 The warning shown before any connection to WhatsApp: every disclosure item,
-then the risk box. In read-only mode, the sending notice and the optional
-waitlist form follow; the notice says "most accounts" when an allowlist lets
-some accounts send, "every account" otherwise, the same for every visitor. No script: the page CSP allows none.
+then the risk box. No script: the page CSP allows none.
 */}}
 {{define "main" -}}
 <section class="card" aria-labelledby="page-title">
@@ -24,26 +22,5 @@ some accounts send, "every account" otherwise, the same for every visitor. No sc
 {{- end}}
 <button class="button" type="submit">Continue</button>
 </form>
-{{- if .Data.ReadOnly}}
-<div class="dest">
-<p class="label" id="waitlist-title">Sending</p>
-<p>Sending is disabled for now on {{if .Data.SendAllowlist}}most accounts{{else}}every account{{end}}. Leave your email and we will contact you when sending is active.</p>
-{{- if .Data.WaitlistDone}}
-<p class="message" role="status">Thank you. We will email you once when sending is available.</p>
-{{- else}}
-<form method="post" action="/oauth/whatsapp/waitlist" aria-labelledby="waitlist-title">
-<input type="hidden" name="id" value="{{.Data.ID}}">
-<input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-<p><label>Email <input type="email" name="email" maxlength="254" autocomplete="email"></label></p>
-<p><label><input type="checkbox" name="consent" value="yes"> I agree to be contacted once, by email, when sending is available</label></p>
-{{- with .Data.WaitlistError}}
-<p class="message" role="alert">{{.}}</p>
-{{- end}}
-<button class="button ghost" type="submit">Join the waitlist</button>
-</form>
-<p class="note">Optional: linking works without it. Only the email is kept, for up to 365 days, and it is not linked to your WhatsApp account.</p>
-{{- end}}
-</div>
-{{- end}}
 </section>
 {{- end}}

@@ -12,6 +12,7 @@ import (
 	"github.com/samber/whatsapp-mcp/internal/msgbuf"
 	"github.com/samber/whatsapp-mcp/internal/obs"
 	"github.com/samber/whatsapp-mcp/internal/store"
+	"github.com/samber/whatsapp-mcp/internal/tools"
 	"github.com/samber/whatsapp-mcp/internal/wa"
 	"github.com/samber/whatsapp-mcp/internal/waauth"
 )
@@ -44,14 +45,19 @@ func newSessions(cfg config.Config, st *store.Store, kr *crypto.Keyring, drainin
 		Log:     log,
 	})
 
+	allowlist, err := tools.NewAllowlist(cfg.ReadOnlyAllowlist)
+	if err != nil {
+		return whatsappSide{}, err
+	}
+
 	deps := waauth.Deps{
 		Store:    st,
 		Issuer:   issuerOf(cfg),
 		Callback: pairingCallbackPath,
-		ReadOnly: cfg.ReadOnly,
-		// The notice says "most accounts" only when some accounts can send.
-		SendAllowlist: len(cfg.ReadOnlyAllowlist) > 0,
-		Retention:     cfg.MessageRetention,
+		// An account may choose "Read and write" unless the server is
+		// read-only and the account's number is not on the allowlist.
+		CanWrite:  canWrite(cfg.ReadOnly, allowlist),
+		Retention: cfg.MessageRetention,
 		// Behind a reverse proxy, the per-address pairing cap counts the
 		// client addresses the proxy writes (TRUSTED_PROXY_HEADER).
 		TrustedProxyHeader: cfg.TrustedProxyHeader,
@@ -95,4 +101,10 @@ func stopSessions(ctx context.Context, s sessionStopper, deadline time.Time) err
 	}
 
 	return errors.Join(errs...)
+}
+
+// canWrite is the pairing page's rule for "Read and write": everyone outside
+// read-only mode, only allowlisted accounts inside it.
+func canWrite(readOnly bool, allowlist tools.Allowlist) func(accountJID string) bool {
+	return func(accountJID string) bool { return !readOnly || allowlist.Allows(accountJID) }
 }

@@ -335,7 +335,8 @@ func (u *Upstream) redirectPair(w http.ResponseWriter, r *http.Request, s *slot)
 }
 
 // servePair shows the step's pairing page; once WhatsApp linked the device it
-// hands the sign-in back to the authorization server.
+// shows the permission page, whose answer hands the sign-in back to the
+// authorization server.
 func (u *Upstream) servePair(w http.ResponseWriter, r *http.Request) {
 	s, pg := u.lookup(r, r.URL.Query().Get(fieldID), "", false)
 	if pg != nil {
@@ -350,11 +351,10 @@ func (u *Upstream) servePair(w http.ResponseWriter, r *http.Request) {
 
 	u.mu.Lock()
 	state := s.state
-	pages := u.pages
 
 	if state == statePaired {
-		// Claimed once: a second request finds stateDone.
-		s.state = stateDone
+		// The claim waits for the user's choice on the permission page.
+		s.state, state = stateChoosing, stateChoosing
 	}
 
 	u.mu.Unlock()
@@ -362,8 +362,8 @@ func (u *Upstream) servePair(w http.ResponseWriter, r *http.Request) {
 	switch state {
 	case stateWarning:
 		u.renderWarning(w, r, http.StatusOK, s, warningNotes{})
-	case statePaired:
-		u.resume(w, r, s, pages)
+	case statePaired, stateChoosing:
+		u.renderPermission(w, r, http.StatusOK, s, permissionNotes{})
 	case stateDone:
 		u.renderInfo(w, r, http.StatusOK, pageDone)
 	case stateStarting, statePairing, stateFailed, stateNone:
@@ -382,7 +382,7 @@ func (u *Upstream) servePairPoll(w http.ResponseWriter, r *http.Request, s *slot
 	switch state {
 	case stateStarting, statePairing, stateFailed, stateNone:
 		u.renderPair(w, r, http.StatusOK, s, "")
-	case stateWarning, statePaired, stateDone:
+	case stateWarning, statePaired, stateChoosing, stateDone:
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -419,7 +419,7 @@ func (u *Upstream) resume(w http.ResponseWriter, r *http.Request, s *slot, pages
 // closeSlot leave it alone, and claim alone logs it out if it fails.
 func (u *Upstream) claim(ctx context.Context, s *slot) (string, error) {
 	u.mu.Lock()
-	c, jid := s.client, s.jid
+	c, jid, scopes := s.client, s.jid, s.scopes
 	s.client = nil
 	u.mu.Unlock()
 
@@ -427,7 +427,7 @@ func (u *Upstream) claim(ctx context.Context, s *slot) (string, error) {
 		return "", errNotPaired
 	}
 
-	userID, err := u.claimDevice(ctx, c, jid)
+	userID, err := u.claimDevice(ctx, c, jid, scopes)
 	if err != nil {
 		// No stray device: the account keeps the device it had.
 		endClient(ctx, c, true, u.log)
@@ -440,7 +440,7 @@ func (u *Upstream) claim(ctx context.Context, s *slot) (string, error) {
 // claimDevice runs the claim of device jid by c under the account's lock:
 // two pairings of one account never interleave, so the stored device, the
 // adopted session and the deleted device always agree.
-func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.JID) (string, error) {
+func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.JID, scopes []string) (string, error) {
 	if u.users == nil {
 		return "", errNotPaired
 	}
@@ -455,12 +455,34 @@ func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.J
 		return "", fmt.Errorf("waauth: store user: %w", err)
 	}
 
+	// The chosen scopes replace the earlier ones for good only once the claim
+	// succeeds: a failed claim puts them back.
+	prevScopes, err := u.users.Scopes(ctx, user.ID)
+	if err != nil {
+		return "", fmt.Errorf("waauth: read scopes: %w", err)
+	}
+
+	if err := u.users.SetScopes(ctx, user.ID, scopes); err != nil {
+		return "", fmt.Errorf("waauth: store scopes: %w", err)
+	}
+
+	restoreScopes := func() {
+		if rerr := u.users.SetScopes(ctx, user.ID, prevScopes); rerr != nil {
+			u.log.ErrorContext(ctx, "waauth: restore previous scopes failed",
+				slog.String("user_id", user.ID), slog.String("error_type", logerr.Type(rerr)))
+		}
+	}
+
 	prev, err := u.users.SetDevice(ctx, user.ID, device)
 	if err != nil {
+		restoreScopes()
+
 		return "", fmt.Errorf("waauth: store device: %w", err)
 	}
 
 	if err := c.Adopt(ctx, user.ID); err != nil {
+		restoreScopes()
+
 		// Point the user back at the device it had, unless another path stored
 		// a newer device meanwhile.
 		if _, rerr := u.users.CompareAndSetDevice(ctx, user.ID, device, prev); rerr != nil {

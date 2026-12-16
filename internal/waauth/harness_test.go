@@ -215,10 +215,9 @@ type harness struct {
 }
 
 type harnessOpts struct {
-	readOnly bool
-	// sendAllowlist is Deps.SendAllowlist.
-	sendAllowlist bool
-	waitlist      WaitlistStore
+	// noWrite makes Deps.CanWrite refuse every account.
+	noWrite  bool
+	waitlist WaitlistStore
 	// remoteAddr, when set, replaces every request's remote address.
 	remoteAddr func() string
 	// proxy, when set, edits each request as a reverse proxy would.
@@ -271,8 +270,7 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 		Waitlist:           wl,
 		Issuer:             h.srv.URL,
 		Callback:           testCallback,
-		ReadOnly:           o.readOnly,
-		SendAllowlist:      o.sendAllowlist,
+		CanWrite:           canWriteFor(o.noWrite),
 		Retention:          testRetention,
 		TrustedProxyHeader: o.trustedHeader,
 		PhoneCodeRefused: func(reason string) {
@@ -476,3 +474,63 @@ func eventually(t *testing.T, what string, cond func() bool) {
 }
 
 var imgSrcRe = regexp.MustCompile(`<img[^>]*class="qr"[^>]*src="([^"]*)"`)
+
+// canWriteFor is Deps.CanWrite for the harness: nil lets every account write.
+func canWriteFor(noWrite bool) func(string) bool {
+	if !noWrite {
+		return nil
+	}
+
+	return func(string) bool { return false }
+}
+
+// permissionPage signs in, links and pairs an account, and returns the
+// browser with the permission page the pairing leads to.
+func (h *harness) permissionPage() (*conformance.Browser, conformance.Answer) {
+	h.t.Helper()
+
+	tab := h.pairedTab(1)
+
+	page := tab.b.Get(tab.form)
+	if page.Status != http.StatusOK || !strings.Contains(page.Body, `action="`+pathPermission+`"`) {
+		h.t.Fatalf("pairing ended with %d, want the permission page: %s", page.Status, page.Body)
+	}
+
+	return tab.b, page
+}
+
+// choose answers the permission page of tab's step with scope.
+func (h *harness) choose(b *conformance.Browser, page conformance.Answer, scope string) conformance.Answer {
+	h.t.Helper()
+
+	return b.Post(pathPermission, with(stepForm(h.t, page), fieldScope, scope))
+}
+
+// finishPairing waits until the pairing at path reaches the permission page,
+// then answers it with scope and returns that answer.
+func (h *harness) finishPairing(b *conformance.Browser, path, scope string) conformance.Answer {
+	h.t.Helper()
+
+	var page conformance.Answer
+
+	eventually(h.t, "permission page", func() bool {
+		page = b.Get(path)
+		return strings.Contains(page.Body, `action="`+pathPermission+`"`)
+	})
+
+	return h.choose(b, page, scope)
+}
+
+// permissionAt waits for the permission page at path and returns it.
+func (h *harness) permissionAt(b *conformance.Browser, path string) conformance.Answer {
+	h.t.Helper()
+
+	var page conformance.Answer
+
+	eventually(h.t, "permission page", func() bool {
+		page = b.Get(path)
+		return strings.Contains(page.Body, `action="`+pathPermission+`"`)
+	})
+
+	return page
+}
