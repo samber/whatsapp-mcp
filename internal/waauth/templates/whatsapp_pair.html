@@ -37,10 +37,14 @@ inline (data URI): the code never appears in a URL or on disk.
 {{- with .Data.PhoneCode}}
 <p>Or, on your phone, choose Link with phone number instead and enter this code: <strong>{{.}}</strong></p>
 {{- end}}
-<form method="post" action="/oauth/whatsapp/phone">
+<form class="phone-form" method="post" action="/oauth/whatsapp/phone">
 <input type="hidden" name="id" value="{{.Data.ID}}">
 <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-<p><label>No camera? Get a code for your phone number <input type="tel" name="phone" maxlength="32" autocomplete="tel" placeholder="+33612345678"></label></p>
+<label class="field" for="phone">
+<span class="field-label">No camera? Get a code for your phone number</span>
+<input id="phone" class="field-input" type="tel" name="phone" maxlength="32" autocomplete="tel" inputmode="tel" placeholder="+33612345678">
+<span class="field-hint">Include the country code, for example +33612345678.</span>
+</label>
 {{- with .Data.PhoneError}}
 <p class="message" role="alert">{{.}}</p>
 {{- end}}

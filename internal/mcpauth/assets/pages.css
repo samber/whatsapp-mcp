@@ -351,6 +351,12 @@ a.brand:hover {
   }
 }
 
+/* Grid items default to min-width: auto, so one wide child (an image) would
+   stretch the single column past the card and clip its siblings. */
+.card > * {
+  min-width: 0;
+}
+
 /* The brand gradient as a thin edge on top of the card. */
 .card::before {
   content: '';
@@ -504,6 +510,16 @@ a.brand:hover {
   }
 }
 
+/* The pairing QR code. The PNG is rendered at a fixed pixel size, so cap it to
+   the card width and keep the modules sharp when the browser scales it. */
+.qr {
+  display: block;
+  width: min(100%, 14rem);
+  height: auto;
+  margin-inline: auto;
+  image-rendering: pixelated;
+}
+
 .note,
 .next {
   color: var(--muted);
@@ -545,4 +561,51 @@ a.brand:hover {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* --- Phone-number form: label above a full-width field, button below --- */
+
+.phone-form {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-label {
+  font-weight: 600;
+}
+
+.field-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.field-input::placeholder {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.field-input:focus-visible {
+  border-color: var(--link);
+  outline: 2px solid var(--link);
+  outline-offset: 0;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: var(--step--1);
 }
