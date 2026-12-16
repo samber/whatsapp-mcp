@@ -24,7 +24,7 @@
 - `internal/limits`: per-user read and write token buckets (burst = per-minute count), global bucket, per-user write lock. `sendquota.go`: sliding hour and day send quotas (`SendQuota`, `TakeAll`).
 - `internal/logerr`: `Type(err)` names error's innermost type for logs, never its text.
 - `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, `private_key_jwt`, consent, `AppStep` resume, token, revoke, bearer verifier. `Pending.AuthorizeURL()` replays the authorize request (kept identical to clevercloud-mcp). Reference: `internal/mcpauth/README.md`. `conformance/`: shared behavioral suite.
-- `internal/msgbuf`: in-memory retention buffer, only home of message text, names, titles. Per-chat window, per-user caps (`MaxMessagesPerUser` 2000, `MaxBytesPerUser` 2 MiB, `MaxChatsPerUser` 500), sweep every minute.
+- `internal/msgbuf`: in-memory retention buffer, only home of message text and sender names; it also holds chat titles. Per-chat window, per-user caps (`MaxMessagesPerUser` 2000, `MaxBytesPerUser` 2 MiB, `MaxChatsPerUser` 500), sweep every minute.
 - `internal/obs`: Prometheus metrics, namespace `whatsapp_mcp`; `msgbuf.go` registers `msgbuf_*` gauges and counters.
 - `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, `group_names`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
   - `whatsmeow.go`: whatsmeow `sqlstore` container on second `*sql.DB` over same file.
@@ -119,6 +119,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
   - Active chat keeps recent messages while active, bounded by per-user count and size caps.
   - Never write per-message age cap: no "at most 6 hours", no "24 hours" (`TestPublicTextsDisclosure`).
 - State per chat, chat id plus id, direction, time of last message stored on disk until unlink, session death, or 180 days inactivity.
+- State per joined group, name plus member count stored on disk the same way (table `group_names`, refreshed while the user lists chats). Never claim chat rows hold no names without that exception.
 - State whatsmeow also stores contact data and message ids it needs for decryption.
 - Encryption: "Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear." Never claim session, database, or file is encrypted.
 - State server never marks messages as read, never sends online or typing signal. Never promise senders see nothing or contacts never notice the linked device.

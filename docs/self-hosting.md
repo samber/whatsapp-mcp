@@ -5,7 +5,7 @@ Run your own `whatsapp-mcp` instance: one Go binary, one SQLite file, exactly on
 ## Before you open an instance to others
 
 - The server connects each user's WhatsApp as a linked device, like WhatsApp Web, through the unofficial whatsmeow client. WhatsApp's terms do not allow unofficial clients: it can restrict or ban the accounts that use one. Every user must be told so before pairing (the pairing page does), and you carry that risk with them.
-- Message content stays in memory only: a chat's messages are dropped 6 hours after the last message was received, sent or fetched in that chat (`MESSAGE_RETENTION` sets a shorter window). Per chat, the chat id plus the id, direction and time of the last message are stored on disk until unlink, session death or 180 days of inactivity. The whatsmeow tables also hold contact data and the message ids needed for decryption.
+- Message content stays in memory only: a chat's messages are dropped 6 hours after the last message was received, sent or fetched in that chat (`MESSAGE_RETENTION` sets a shorter window). Per chat, the chat id plus the id, direction and time of the last message are stored on disk until unlink, session death or 180 days of inactivity. Per joined group, its name and member count are stored the same way. The whatsmeow tables also hold contact data and the message ids needed for decryption.
 - Publish your own privacy policy and terms: they must match what the server stores (see [What the server stores](#what-the-server-stores)). The `site/` directory holds the ones of the hosted instance.
 
 ## Quick start (local)
@@ -168,9 +168,10 @@ The `msgbuf_*` gauges answer "how much memory does the buffer use and how fast d
 - Per user: an internal user id, the WhatsApp account id (JID, which contains the phone number), the linked device id, the date the user connected and the date of their last use.
 - The WhatsApp session, in whatsmeow's tables of the same SQLite file: the device row with its private keys and pre-keys (in clear), contact names and push names, the mapping between WhatsApp's two kinds of ids and phone numbers, chat settings, and the message ids with their secrets that whatsmeow needs for decryption. Six secret columns are encrypted with `ENCRYPTION_KEYS`; everything else is in clear.
 - Per chat, the chat anchor: the chat id plus the id, direction and time of its last message, kept until unlink, session death or 180 days of inactivity, at most 500 per user. Never message text, names or media.
+- Per joined group, the group's name and its member count (table `group_names`), kept until unlink, session death or 180 days of inactivity, at most 500 per user. They are refreshed while the user lists their chats, at most every 10 minutes, and a group the user left is deleted at the next refresh. Never message text or media.
 - The authorization server's rows: client registrations, hashes of the tokens issued to assistants, hashes of client assertion ids, and sign-ins in progress (they expire after 10 minutes).
 
-Message text, sender names and chat titles live in memory only. Per user, the buffer is capped at 2000 messages, 2 MiB of accounted bytes and 500 chats, and one stored text at 16 KiB. These caps evict the oldest messages by date.
+Message text and sender names live in memory only. Per user, the buffer is capped at 2000 messages, 2 MiB of accounted bytes and 500 chats, and one stored text at 16 KiB. These caps evict the oldest messages by date.
 
 **Erasing a user.** A user runs `unlink` (their assistant calls it after asking them): the server deletes the session and every row about them. The same happens when the WhatsApp session ends; removing the device under Linked devices on the phone ends it at the next connection. Run `whatsapp-mcp disconnect` to delete at once. Users unused for 180 days are purged daily, and so are clients unused for 180 days or never used within a day of registering. The database lives on your volume, so your backups hold this data until they expire.
 

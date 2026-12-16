@@ -1,5 +1,5 @@
 // Package msgbuf is the in-memory retention buffer for WhatsApp message
-// content. Message text, sender names and chat titles live here and nowhere
+// content. Message text and sender names live here and nowhere
 // else: nothing in this package touches disk, and nothing logs.
 //
 // While a chat is retained, what the buffer holds of it is always the newest

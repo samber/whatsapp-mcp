@@ -46,7 +46,7 @@ const CNIL_URL = 'https://www.cnil.fr/';
   </p>
   <p>
     A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and
-    size caps bound it. Message content means message text, sender names and chat titles. Restarting the server, an idle
+    size caps bound it. Message content means message text and sender names. Restarting the server, an idle
     disconnection, an unlink or the end of your session also empty it. Media is never downloaded: a media message is kept
     as its kind and its caption.
   </p>
@@ -60,6 +60,11 @@ const CNIL_URL = 'https://www.cnil.fr/';
     <li>
       Per chat, the chat id plus the id, direction and time of the last message, until unlink, session death or {INACTIVITY_DAYS}
       days of inactivity. Chat ids are your contacts' phone numbers and your groups' ids. Never message text, names or media.
+    </li>
+    <li>
+      Per joined group, its name and member count, until unlink, session death or {INACTIVITY_DAYS} days of inactivity.
+      They are refreshed while you use the service, and a group you left is deleted at the next refresh. Group names are
+      written by other people. Never message text or media.
     </li>
     <li>
       The WhatsApp session. WhatsApp's client library, whatsmeow, stores contact names, push names and the message ids it
@@ -77,7 +82,7 @@ const CNIL_URL = 'https://www.cnil.fr/';
 
   <h2>What is never stored</h2>
   <ul>
-    <li>Message text, sender names and chat titles on disk, or in logs.</li>
+    <li>Message text and sender names on disk, or in logs.</li>
     <li>Media: it is never downloaded.</li>
     <li>The tool inputs and outputs exchanged with your assistant.</li>
     <li>Any token in clear.</li>

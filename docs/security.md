@@ -69,7 +69,7 @@ Some session secrets are encrypted at rest; device keys, pre-keys, contacts and 
 - The pre-key private keys (`whatsmeow_pre_keys`).
 - Every id column (chat, sender and contact ids, which contain phone numbers), contact names and push names (`whatsmeow_contacts`).
 - The map between WhatsApp's two kinds of account ids and phone numbers (`whatsmeow_lid_map`), and chat settings (`whatsmeow_chat_settings`).
-- The application's own tables: `users`, `chat_anchors`, `waitlist`, and the authorization server's rows.
+- The application's own tables: `users`, `chat_anchors`, `group_names`, `waitlist`, and the authorization server's rows.
 
 Consequences:
 
@@ -83,13 +83,14 @@ Consequences:
 
 - Per user: an internal id, the WhatsApp account id (it contains the phone number), the device id, the creation and last-use times.
 - Per chat, in the table `chat_anchors`: `user_id`, `chat_jid`, `msg_id`, `from_me`, `ts` (the last message's time in seconds) and `updated_at`. At most 500 rows per user. Never text, names or media. They are written at most every 3 minutes in one batch, never replace a newer anchor of the same chat, and are deleted with the user: unlink, session death or 180 days of inactivity.
+- Per joined group, in the table `group_names`: `user_id`, `group_jid`, `name` (the group's subject, at most 400 bytes), `members` (the number of participants, never who they are) and `updated_at`. At most 500 rows per user. They are written only when a name or a count changed, at most every 10 minutes while the user lists their chats or groups. A group the user left is deleted at the next refresh, and all rows are deleted with the user: unlink, session death or 180 days of inactivity. Never text or media.
 - whatsmeow's tables of the same file: `whatsmeow_device`, `whatsmeow_identity_keys`, `whatsmeow_pre_keys`, `whatsmeow_sessions`, `whatsmeow_sender_keys`, `whatsmeow_app_state_sync_keys`, `whatsmeow_app_state_version`, `whatsmeow_app_state_mutation_macs`, `whatsmeow_contacts`, `whatsmeow_chat_settings`, `whatsmeow_message_secrets`, `whatsmeow_privacy_tokens`, `whatsmeow_lid_map`, `whatsmeow_nct_salt`. It needs them to decrypt. The two whatsmeow options that would write message text to disk (the decrypted-event buffer and the retry message store) stay off, and a test asserts it.
 - The authorization server's rows: clients, signatures of issued tokens, hashes of client assertion ids, and sign-ins in progress. A sign-in in progress holds its PKCE data for at most 10 minutes.
 - The optional email waitlist, shown on the page after pairing to accounts that cannot send: the email and the sign-up time, not linked to a user, deleted after 365 days. The email is never logged.
 
 ## What is kept in memory
 
-- Message text, sender names and chat titles live in a per-user buffer in memory and nowhere else. A chat's messages expire together 6 hours after the last message was received, sent or fetched in that chat (`MESSAGE_RETENTION` can shorten that window); reads do not extend it. A chat that keeps receiving messages keeps its recent messages while it stays active: per user, the buffer is capped at 2000 messages, 2 MiB of accounted bytes and 500 chats, and the oldest messages by date go first.
+- Message text and sender names live in a per-user buffer in memory and nowhere else. A chat's messages expire together 6 hours after the last message was received, sent or fetched in that chat (`MESSAGE_RETENTION` can shorten that window); reads do not extend it. A chat that keeps receiving messages keeps its recent messages while it stays active: per user, the buffer is capped at 2000 messages, 2 MiB of accounted bytes and 500 chats, and the oldest messages by date go first.
 - A restart, an idle disconnect (30 minutes without use), an unlink and a session death empty the buffer of the user.
 - Media is never downloaded: a media message is kept as its kind and its caption.
 - The send quotas and the `ref` memory of `send_messages` are in memory too, and reset on restart.
