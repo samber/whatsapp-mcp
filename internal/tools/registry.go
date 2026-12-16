@@ -55,6 +55,11 @@ type Spec struct {
 	// session: a refusal it returns is final, and still costs one read token,
 	// so refused calls cannot probe without limit.
 	Gate func(ctx context.Context, userID string) error
+	// Unscoped skips the scope check: the tool needs no permission the user
+	// chose at pairing (connection_status, and unlink, the user's own data
+	// deletion path). Every other tool needs "read", or "write" when its Access
+	// writes, so a new tool is gated unless it says otherwise.
+	Unscoped bool
 	// NoWriteLock skips the user's write lock for a Write or Destroy tool that
 	// must never wait behind another call of the user (unlink stops a running
 	// send batch instead of queueing after it).
@@ -392,14 +397,17 @@ func runTool[In, Out any](ctx context.Context, deps Deps, userID string, spec Sp
 // calls their own bucket refuses; the price is that a call the global bucket
 // refuses has spent the user's tokens.
 func admit(ctx context.Context, deps Deps, userID string, spec Spec) error {
-	if spec.Gate != nil {
-		if err := spec.Gate(ctx, userID); err != nil {
-			if allowed, retry := deps.Limiter.AllowN(userID, false, callCost); !allowed {
-				return &toolError{msg: rateLimitedMessage(retry), rateKind: rateKindRead}
-			}
+	gateErr := deps.scopeGate(ctx, userID, spec)
+	if gateErr == nil && spec.Gate != nil {
+		gateErr = spec.Gate(ctx, userID)
+	}
 
-			return mapError(err)
+	if gateErr != nil {
+		if allowed, retry := deps.Limiter.AllowN(userID, false, callCost); !allowed {
+			return &toolError{msg: rateLimitedMessage(retry), rateKind: rateKindRead}
 		}
+
+		return mapError(gateErr)
 	}
 
 	if spec.Free {

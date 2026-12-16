@@ -54,6 +54,8 @@ const (
 // sentence in read-only mode.
 func instructionsFor(deps Deps) string {
 	switch {
+	case !deps.ReadOnly && deps.Scopes != nil:
+		return serverInstructions + instructionsMaybeReadOnly
 	case !deps.ReadOnly:
 		return serverInstructions
 	case deps.ReadOnlyAllowlist.Len() == 0:
@@ -128,6 +130,9 @@ type Deps struct {
 	// AccountJIDs reads the caller's paired account for the allowlist;
 	// *store.Store in production. Nil (nullable) matches no account.
 	AccountJIDs AccountJIDs
+	// Scopes reads what each user allowed at pairing; *store.Store in
+	// production. Nil (nullable) enforces no scope.
+	Scopes ScopeReader
 
 	// clock drives the send pauses and budget; nil (nullable) is the real
 	// clock. Tests set it so no test sleeps.

@@ -21,6 +21,13 @@ const (
 	// msgWritesDisabled answers send_messages for an account that may not send
 	// (spec "Read-only mode"): verbatim, it names no account and no list.
 	msgWritesDisabled = "Sending is disabled on this server for now."
+	// msgNoScope answers any scoped tool of a user who allowed nothing: the
+	// choice page after pairing was never completed.
+	msgNoScope = "The user has not allowed this server to do anything yet. Ask the user to open the connector page of this server and pair WhatsApp again, then choose what to allow."
+	// msgReadNotAllowed and msgWriteNotAllowed answer a tool whose scope the
+	// user did not grant at pairing.
+	msgReadNotAllowed  = "The user did not allow reading WhatsApp. Ask the user to pair WhatsApp again and choose Read only or Read and write."
+	msgWriteNotAllowed = "The user did not allow sending messages. Tell the user: to allow it, pair WhatsApp again and choose Read and write."
 	// methodToolsList is the JSON-RPC method listing the tools.
 	methodToolsList = "tools/list"
 	// cacheScopePrivate marks a tools/list answer as valid for the requesting
@@ -32,6 +39,12 @@ const (
 	redactedAllowlistPrefix = "allowlist[redacted, "
 	redactedAllowlistSuffix = " numbers]"
 )
+
+// ScopeReader reads what a user allowed at pairing; *store.Store implements it.
+// ErrNotFound (store) means the user is gone.
+type ScopeReader interface {
+	Scopes(ctx context.Context, userID string) ([]string, error)
+}
 
 // AccountJIDs reads the WhatsApp account JID a user paired; *store.Store
 // implements it. ErrNotFound (store) means the user is gone.
@@ -115,13 +128,62 @@ func (a Allowlist) matchesAccount(accountJID string) bool {
 func (d Deps) sendRegistered() bool { return !d.ReadOnly || d.ReadOnlyAllowlist.Len() > 0 }
 
 // filtersToolsPerUser reports whether tools/list differs per account.
-func (d Deps) filtersToolsPerUser() bool { return d.ReadOnly && d.ReadOnlyAllowlist.Len() > 0 }
+func (d Deps) filtersToolsPerUser() bool {
+	return d.ReadOnly && d.ReadOnlyAllowlist.Len() > 0 || d.Scopes != nil && d.sendRegistered()
+}
+
+// scopeGate refuses a call whose scope the user did not grant at pairing:
+// "write" for a tool that writes, "read" for the others, nothing for an
+// Unscoped tool. Without a ScopeReader (nullable) no scope is enforced.
+func (d Deps) scopeGate(ctx context.Context, userID string, spec Spec) error {
+	if d.Scopes == nil || spec.Unscoped {
+		return nil
+	}
+
+	need, denied := store.ScopeRead, msgReadNotAllowed
+	if spec.Access.writes() {
+		need, denied = store.ScopeWrite, msgWriteNotAllowed
+	}
+
+	granted, err := d.Scopes.Scopes(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return newToolError(msgNeedsPairing)
+	}
+
+	if err != nil {
+		return internalError(err)
+	}
+
+	switch {
+	case len(granted) == 0:
+		return newToolError(msgNoScope)
+	case !slices.Contains(granted, need):
+		return newToolError(denied)
+	}
+
+	return nil
+}
 
 // writesEnabled reports whether userID may send now: outside read-only mode
 // everyone may; in read-only mode only an account whose paired number is on
 // the allowlist. It is decided at every call from the startup set, with no
 // cache. A user row that is gone reads as false.
 func (d Deps) writesEnabled(ctx context.Context, userID string) (bool, error) {
+	if d.Scopes != nil {
+		granted, err := d.Scopes.Scopes(ctx, userID)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+
+		if err != nil {
+			return false, err
+		}
+
+		if !slices.Contains(granted, store.ScopeWrite) {
+			return false, nil
+		}
+	}
+
 	if !d.ReadOnly {
 		return true, nil
 	}

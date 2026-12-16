@@ -38,6 +38,7 @@ func accountTools(s *Server) {
 		Access:    Read,
 		NoSession: true,
 		Free:      true,
+		Unscoped:  true,
 	}, connectionStatusHandler(s))
 
 	Register(s, Spec{
@@ -48,6 +49,7 @@ func accountTools(s *Server) {
 			"If WhatsApp could not be reached, the data is still deleted and the result says the phone may still list the device under Linked devices.",
 		Access:    Destroy,
 		NoSession: true,
+		Unscoped:  true,
 		// A spent budget must never block deleting one's own data.
 		Free: true,
 		// Never queued behind a send batch of the user: the session ends at
