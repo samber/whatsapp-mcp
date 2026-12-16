@@ -15,7 +15,9 @@ const pollPlaceholder = "__POLL_MS__"
 
 // pairScriptSource refreshes the QR code in place, so text typed in the phone
 // number field survives. Every period it asks the server for the pairing page,
-// copies the new QR image over the current one, and reloads the whole page
+// decodes the new QR image off-screen (setting src on the visible image
+// directly blanks it until the decode ends, which shows as a blink), swaps it
+// in once ready, and reloads the whole page
 // when the page's state changed (code ready, codes ran out) or the pairing
 // ended (204). Never use a backtick in it: it sits in a Go raw string.
 const pairScriptSource = `(function () {
@@ -39,7 +41,12 @@ const pairScriptSource = `(function () {
           return;
         }
         var nextImg = doc.querySelector('img.qr');
-        if (img && nextImg && img.src !== nextImg.src) { img.src = nextImg.src; }
+        if (!img || !nextImg || img.src === nextImg.src) { return; }
+        var src = nextImg.src;
+        var swap = function () { img.src = src; };
+        var fresh = new Image();
+        fresh.src = src;
+        if (fresh.decode) { fresh.decode().then(swap, swap); } else { fresh.onload = swap; fresh.onerror = swap; }
       })
       .catch(function () {});
   };
