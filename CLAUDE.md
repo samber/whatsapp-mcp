@@ -21,12 +21,12 @@
 - `internal/brand`: site `tokens.css`, `favicon.svg`, Schibsted Grotesk font, embedded for authorization pages; `TestBrand_*` keeps them byte-identical to `site/`.
 - `internal/config`: flags plus unprefixed env (flag name uppercased, dashes to underscores), per-command required values, `Usage`. `Config` prints secrets as `[redacted]`, allowlist and positional arguments as counts.
 - `internal/crypto`: rotatable AES-256-GCM keyring (`keyid:base64`), plus blob helpers bound to table and column.
-- `internal/jobs`: per-minute `last_seen_at` flush; hourly expired `mcpauth` rows and orphan whatsmeow devices; daily purge of users inactive 180 days (rows first, then device logout) and unused clients.
+- `internal/jobs`: per-minute `last_seen_at` flush followed by the census (`Store.Census`, aggregate counts only, handed to `WithObserver`); hourly expired `mcpauth` rows and orphan whatsmeow devices; daily purge of users inactive 180 days (rows first, then device logout) and unused clients.
 - `internal/limits`: per-user read and write token buckets (burst = per-minute count), global bucket, per-user write lock. `sendquota.go`: sliding hour and day send quotas (`SendQuota`, `TakeAll`).
 - `internal/logerr`: `Type(err)` names error's innermost type for logs, never its text.
 - `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, `private_key_jwt`, consent, `AppStep` resume, token, revoke, bearer verifier (`UserID`, `ClientID`). `Pending.ClientID()` names the client of a sign-in. `Config.OnGrantEnded` fires when a user's last live token of a client is gone (revoke, refresh reuse, expiry sweep); see its README. `Pending.AuthorizeURL()` replays the authorize request (kept identical to clevercloud-mcp). Reference: `internal/mcpauth/README.md`. `conformance/`: shared behavioral suite.
 - `internal/msgbuf`: in-memory retention buffer, only home of message text and sender names; it also holds chat titles. Per-chat window, per-user caps (`MaxMessagesPerUser` 2000, `MaxBytesPerUser` 2 MiB, `MaxChatsPerUser` 500), sweep every minute.
-- `internal/obs`: Prometheus metrics, namespace `whatsapp_mcp`; `msgbuf.go` registers `msgbuf_*` gauges and counters.
+- `internal/obs`: Prometheus metrics, namespace `whatsapp_mcp`; `stats.go`: census gauges (`connected_users`, `connections`, `connections_with_scope{scope}`, `mcp_clients{source}`, `active_users{window}`, `groups_stored`, `waitlist_entries`; chats are `anchors_stored`) and `RegisterConfig`, one `config_<setting>` gauge per numeric or on/off setting, wired by `configSettings` in `cmd/whatsapp-mcp/configmetrics.go` (`TestConfigSettingsDocumented` pins the table rows); `msgbuf.go` registers `msgbuf_*` gauges and counters.
 - `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, `group_names`, `user_clients`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
   - `whatsmeow.go`: whatsmeow `sqlstore` container on second `*sql.DB` over same file.
   - `anchors.go`: atomic, never-regressing anchor upsert. `user_clients.scopes` (per user and OAuth client): space-separated `read` `write`, empty until the permission page; migration 006 moved the old user-wide `users.scopes` onto each client holding a token. `DeleteUserIfAbandoned` deletes a user whose last client ended, in one transaction with the check that no other client holds a live token or paired in the last 15 minutes (`pairingGrace`).
@@ -189,6 +189,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - Subscriptions: `subscriptions_active` gauge, `subscriptions_opened_total{kind,result}`, `subscription_notifications_total{result}`.
 - `msgbuf_*` gauges report buffer size in bytes, messages, chats, users, all users together.
 - Keep every metric and label value in sync with metrics table in `docs/self-hosting.md`.
+- Every new numeric or on/off flag gets a `config_*` gauge in `configSettings` (never a secret, URL, number or name). Database gauges are aggregate counts: never a per-user or per-chat label.
 
 ### General
 

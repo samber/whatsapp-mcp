@@ -111,6 +111,7 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	metrics := obs.NewMetrics(reg)
+	obs.RegisterConfig(reg, configSettings(cfg))
 
 	var metricsHandler http.Handler
 	if cfg.Metrics {
@@ -183,7 +184,7 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 	// At the stop, pairings in progress close: a device paired but never
 	// claimed is logged out, before the sessions and the store close.
 	bg.Go(func() { pairing.Run(bgCtx) })
-	bg.Go(func() { jobs.Run(bgCtx, st, authStore, sessions, time.Now) })
+	bg.Go(func() { jobs.Run(bgCtx, st, authStore, sessions, time.Now, jobs.WithObserver(metrics)) })
 
 	stopped = true
 

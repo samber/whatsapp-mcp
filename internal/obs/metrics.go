@@ -108,6 +108,9 @@ type Metrics struct {
 	subscribed    *prometheus.CounterVec
 	subscriptions *prometheus.CounterVec
 
+	// stats are the gauges the census job refreshes from the database.
+	stats *stats
+
 	reg prometheus.Registerer
 }
 
@@ -115,7 +118,8 @@ type Metrics struct {
 // metric is already registered on reg, which only a wiring bug can cause.
 func NewMetrics(reg prometheus.Registerer) *Metrics {
 	m := &Metrics{
-		reg: reg,
+		reg:   reg,
+		stats: newStats(),
 		upstreamRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "upstream_requests_total",
@@ -204,6 +208,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
 		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored,
 		m.subscribed, m.subscriptions)
+	reg.MustRegister(m.stats.collectors()...)
 
 	return m
 }
