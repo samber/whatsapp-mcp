@@ -101,6 +101,10 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.RateLimitGlobal != 300 {
 		t.Errorf("RateLimitGlobal = %d, want 300", cfg.RateLimitGlobal)
 	}
+
+	if cfg.MaxInFlightRequests != 1000 {
+		t.Errorf("MaxInFlightRequests = %d, want 1000", cfg.MaxInFlightRequests)
+	}
 }
 
 // TestLoad_ProvidedValues checks the values Load copies from the required
@@ -526,6 +530,8 @@ func TestLoad_InvalidValues(t *testing.T) {
 		"zero reads":         withArgs("--rate-limit-reads=0"),
 		"negative writes":    withArgs("--rate-limit-writes=-1"),
 		"zero global":        withArgs("--rate-limit-global=0"),
+		"zero in flight":     withArgs("--max-in-flight-requests=0"),
+		"negative in flight": withArgs("--max-in-flight-requests=-1"),
 		"metrics path slash": withArgs("--metrics-path=metrics"),
 	}
 	for name, args := range cases {
@@ -653,6 +659,35 @@ func TestFlagBeatsEnv(t *testing.T) {
 
 	if cfg.DBPath != testFromEnv {
 		t.Errorf("DBPath = %q, want from-env", cfg.DBPath)
+	}
+}
+
+func TestLoad_MaxInFlight(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		args []string
+		env  map[string]string
+		want int
+	}{
+		"flag":              {args: withArgs("--max-in-flight-requests=5"), want: 5},
+		"env":               {args: withArgs(), env: map[string]string{"MAX_IN_FLIGHT_REQUESTS": "7"}, want: 7},
+		"flag beats env":    {args: withArgs("--max-in-flight-requests=5"), env: map[string]string{"MAX_IN_FLIGHT_REQUESTS": "7"}, want: 5},
+		"smallest positive": {args: withArgs("--max-in-flight-requests=1"), want: 1},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := Load(CmdServe, c.args, envFunc(c.env))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+
+			if cfg.MaxInFlightRequests != c.want {
+				t.Errorf("MaxInFlightRequests = %d, want %d", cfg.MaxInFlightRequests, c.want)
+			}
+		})
 	}
 }
 

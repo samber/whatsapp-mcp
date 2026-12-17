@@ -117,6 +117,9 @@ type Deps struct {
 	Accounts Accounts
 	Store    UserToucher
 	Limiter  *limits.Limiter
+	// MaxInFlightRequests caps the MCP requests running at once, long-lived
+	// streams included; zero or less means no cap.
+	MaxInFlightRequests int
 	// Verifier checks bearer tokens; (*mcpauth.Server).Verifier() in
 	// production, whose user id mcpauth.UserID reads in each call.
 	Verifier auth.TokenVerifier
@@ -389,9 +392,13 @@ func serverHandler(deps Deps, s *Server) http.Handler {
 		Logger:    deps.logger(),
 	})
 
-	return auth.RequireBearerToken(deps.Verifier, &auth.RequireBearerTokenOptions{
+	bearer := auth.RequireBearerToken(deps.Verifier, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: deps.ResourceMetadataURL,
 	})(withRequestContext(h))
+
+	// Outermost, so a flood of unauthenticated requests counts against the
+	// cap too.
+	return limitInFlight(deps.MaxInFlightRequests, deps.Metrics, bearer)
 }
 
 // requestCtxKey is the context key holding the HTTP request context of a call.

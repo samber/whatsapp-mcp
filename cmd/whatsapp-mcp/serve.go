@@ -112,6 +112,7 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	metrics := obs.NewMetrics(reg)
 	obs.RegisterConfig(reg, configSettings(cfg))
+	metrics.SetMaxInFlight(cfg.MaxInFlightRequests)
 
 	var metricsHandler http.Handler
 	if cfg.Metrics {
@@ -329,6 +330,7 @@ func newApp(d appDeps) (*app, error) {
 	lim := limits.New(d.cfg.RateLimitReads, d.cfg.RateLimitWrites, limits.WithGlobal(d.cfg.RateLimitGlobal))
 	deps.Sessions, deps.Accounts, deps.Store, deps.Limiter = d.sessions, d.accounts, d.st, lim
 	deps.Watches = d.watches
+	deps.MaxInFlightRequests = d.cfg.MaxInFlightRequests
 	deps.Verifier, deps.ResourceMetadataURL = authSrv.Verifier(), authSrv.ResourceMetadataURL()
 	deps.Version, deps.Logger, deps.Metrics, deps.Draining = appVersion(), d.log, d.metrics, d.draining
 	deps.AccountJIDs = accountJIDs(d.st)

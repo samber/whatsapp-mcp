@@ -88,10 +88,13 @@ func fixed(v string, set []string, fallback string) string {
 // Metrics records tool calls, rate-limit rejections and OAuth grants. Every method is a no-op on a nil
 // *Metrics, so metrics stay optional for callers.
 type Metrics struct {
-	toolCalls    *prometheus.CounterVec
-	toolDuration *prometheus.HistogramVec
-	rateLimited  *prometheus.CounterVec
-	grants       *prometheus.CounterVec
+	toolCalls       *prometheus.CounterVec
+	toolDuration    *prometheus.HistogramVec
+	rateLimited     *prometheus.CounterVec
+	inFlight        prometheus.Gauge
+	inFlightMax     prometheus.Gauge
+	inFlightRefused prometheus.Counter
+	grants          *prometheus.CounterVec
 
 	clientAuth       *prometheus.CounterVec
 	keySetFetches    *prometheus.CounterVec
@@ -203,8 +206,23 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name:      "oauth_documents_refused_total",
 			Help:      "Client ID Metadata Documents refused, by reason.",
 		}, []string{labelReason}),
+		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "requests_in_flight",
+			Help:      "MCP requests running now, capped by --max-in-flight-requests.",
+		}),
+		inFlightMax: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "requests_in_flight_max",
+			Help:      "Most MCP requests served at once (--max-in-flight-requests).",
+		}),
+		inFlightRefused: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "requests_refused_total",
+			Help:      "MCP requests answered 503 because --max-in-flight-requests were already running.",
+		}),
 	}
-	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited,
+	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited, m.inFlight, m.inFlightMax, m.inFlightRefused,
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
 		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored,
 		m.subscribed, m.subscriptions)
@@ -230,6 +248,43 @@ func (m *Metrics) RateLimited(kind string) {
 	}
 
 	m.rateLimited.WithLabelValues(kind).Inc()
+}
+
+// RequestStarted records one MCP request starting.
+func (m *Metrics) RequestStarted() {
+	if m == nil {
+		return
+	}
+
+	m.inFlight.Inc()
+}
+
+// RequestFinished records one admitted MCP request ending.
+func (m *Metrics) RequestFinished() {
+	if m == nil {
+		return
+	}
+
+	m.inFlight.Dec()
+}
+
+// SetMaxInFlight records the configured in-flight cap, so a dashboard can
+// show saturation as requests_in_flight / requests_in_flight_max.
+func (m *Metrics) SetMaxInFlight(limit int) {
+	if m == nil {
+		return
+	}
+
+	m.inFlightMax.Set(float64(limit))
+}
+
+// RequestRefused records one MCP request refused by the in-flight cap.
+func (m *Metrics) RequestRefused() {
+	if m == nil {
+		return
+	}
+
+	m.inFlightRefused.Inc()
 }
 
 // Grant records one access token issued with the given grant type.

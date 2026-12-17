@@ -174,12 +174,13 @@ stateDiagram-v2
 
 Limits and timers:
 
-| Value              | Default      | Why                                                      |
-| ------------------ | ------------ | -------------------------------------------------------- |
-| Live sessions      | 1000         | Each holds a socket and up to 2 MiB of buffered text     |
-| Idle timeout       | 30 minutes   | Frees sockets; a reconnect costs one handshake           |
-| Idle sweep         | every minute | A session lives at most one minute past its idle timeout |
-| Phone request slot | 1 per user   | Requests to the phone go one at a time per user          |
+| Value              | Default      | Why                                                                           |
+| ------------------ | ------------ | ----------------------------------------------------------------------------- |
+| Live sessions      | 1000         | Each holds a socket and up to 2 MiB of buffered text                          |
+| In-flight requests | 1000         | MCP requests running at once, `--max-in-flight-requests`; the next gets a 503 |
+| Idle timeout       | 30 minutes   | Frees sockets; a reconnect costs one handshake                                |
+| Idle sweep         | every minute | A session lives at most one minute past its idle timeout                      |
+| Phone request slot | 1 per user   | Requests to the phone go one at a time per user                               |
 
 An idle disconnect **drops the user's message buffer**. The next call reconnects with an empty buffer and fills it again from the phone.
 
@@ -669,7 +670,7 @@ Giving each instance its own database does not work either:
 
 ### If you need more capacity
 
-Scale the one process **up**, not out. The first limits you meet are the live-session cap (200), the per-user and total memory of the buffer (up to 2 MiB per user), and the shared SQLite file. Raising those is a code and review job, not a deployment setting.
+Scale the one process **up**, not out. The first limits you meet are the live-session cap (1000), the per-user and total memory of the buffer (up to 2 MiB per user), and the shared SQLite file. Raising those is a code and review job, not a deployment setting.
 
 Making the server multi-instance would need at least: a session lease per user (one owner at a time, with routing to the owner), a shared or per-owner buffer, shared quota and `ref` stores, shared pairing slots, and a database that supports concurrent writers. None of that exists today.
 
