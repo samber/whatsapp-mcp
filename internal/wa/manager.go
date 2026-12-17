@@ -449,8 +449,11 @@ func logoutDevice(ctx context.Context, c client) error {
 	case <-ctx.Done():
 		// The dial may still finish: close the connection whenever it does.
 		go func() {
-			<-connected
-			c.Disconnect()
+			// A dial that failed leaves nothing to close, and no caller is left
+			// to report its error to.
+			if err := <-connected; err == nil {
+				c.Disconnect()
+			}
 		}()
 
 		return errLogoutTimeout
