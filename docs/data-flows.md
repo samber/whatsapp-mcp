@@ -344,7 +344,7 @@ Behaviors worth knowing:
 
 - **The phone must answer.** If it is off, offline or slow, the request times out after 20 seconds and the page comes back `Incomplete` with what the buffer holds, or an error when it holds nothing.
 - **Late answers.** A timed-out request may still be answered later. The session counts it and ignores that answer for the next request of the same chat.
-- **Anchor.** The anchor (chat id, message id, from-me flag, time) is the only per-chat message data stored on disk. History requests ask for messages before it. Group names and member counts are also stored, for chat titles.
+- **Anchor.** The anchor (chat id, message id, from-me flag, time) is the only per-chat message data stored on disk. History requests ask for messages before it. Group names and member counts are also stored, for chat titles, and so are the members of each group whose members were listed.
 - **`MayBeStale`.** The first page rests on a stored anchor with no newer message confirmed on this connection.
 - **Cursor.** The `next_before` cursor holds a full anchor, so paging survives message expiry and a restart.
 - **Nothing is marked read.** The server sends no read receipt, no online signal and no typing signal. WhatsApp's client library still sends its normal delivery acknowledgements, so senders and contacts can see the linked device in other ways. Do not promise otherwise.
@@ -459,6 +459,7 @@ flowchart LR
         d1["users: id, device, scopes,<br/>last seen"]
         d2["chat_anchors: chat id,<br/>last message id, direction, time"]
         d5["group_names: group name<br/>and member count"]
+        d6["group_members: member id, name,<br/>phone number, admin flag"]
         d3["OAuth rows: clients,<br/>token signatures"]
         d4["whatsmeow tables:<br/>device keys, sessions,<br/>contacts, message ids"]
     end
@@ -466,20 +467,21 @@ flowchart LR
     r8 -- "batched write,<br/>at most every 3 min" --> d2
 ```
 
-| Data                                                                                           | RAM                 | Disk                         | Cleared                                                        |
-| ---------------------------------------------------------------------------------------------- | ------------------- | ---------------------------- | -------------------------------------------------------------- |
-| Message text, captions, sender names                                                           | yes                 | never                        | Retention window, caps, idle disconnect, unlink, session death |
-| Chat titles from history pushes and messages                                                   | yes                 | never                        | Same as message text                                           |
-| Joined group name and member count (table `group_names`), refreshed while the user lists chats | no                  | yes                          | Unlink, session death, or 180 days without use                 |
-| Chat id plus id, direction and time of each chat's last message (anchor)                       | pending up to 3 min | yes                          | Unlink, session death, or 180 days without use                 |
-| Contacts, phone numbers, message ids needed to decrypt                                         | no                  | yes, in whatsmeow's tables   | Unlink, session death, or 180 days without use                 |
-| Session secrets (6 columns)                                                                    | no                  | yes, sealed with AES-256-GCM | Same                                                           |
-| Device keys, pre-keys                                                                          | no                  | yes, in clear                | Same                                                           |
-| Rate state, quotas, refs, pairing slots                                                        | yes                 | never                        | Restart                                                        |
+| Data                                                                                                                                                                                                          | RAM                 | Disk                         | Cleared                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------- | ------------------------------------------------------------------------ |
+| Message text, captions, sender names                                                                                                                                                                          | yes                 | never                        | Retention window, caps, idle disconnect, unlink, session death           |
+| Chat titles from history pushes and messages                                                                                                                                                                  | yes                 | never                        | Same as message text                                                     |
+| Joined group name and member count (table `group_names`), refreshed while the user lists chats                                                                                                                | no                  | yes                          | Unlink, session death, or 180 days without use                           |
+| Members of each group whose members were listed (table `group_members`): id, name, number, admin flag, written after each non-empty member read: `list_group_members` or the mention check of `send_messages` | no                  | yes, in clear                | With the user, and when the group is missing from the next group refresh |
+| Chat id plus id, direction and time of each chat's last message (anchor)                                                                                                                                      | pending up to 3 min | yes                          | Unlink, session death, or 180 days without use                           |
+| Contacts, phone numbers, message ids needed to decrypt                                                                                                                                                        | no                  | yes, in whatsmeow's tables   | Unlink, session death, or 180 days without use                           |
+| Session secrets (6 columns)                                                                                                                                                                                   | no                  | yes, sealed with AES-256-GCM | Same                                                                     |
+| Device keys, pre-keys                                                                                                                                                                                         | no                  | yes, in clear                | Same                                                                     |
+| Rate state, quotas, refs, pairing slots                                                                                                                                                                       | yes                 | never                        | Restart                                                                  |
 
 A chat's messages are dropped 6 hours after the last message received, sent or fetched in that chat (the default of `MESSAGE_RETENTION`, which cannot be set higher). For each chat, its id plus the id, direction and time of its last message stay on disk until unlink, session death or 180 days without use.
 
-Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.
+Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data.
 
 Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear. The database file is not encrypted as a whole.
 

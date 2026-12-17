@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,10 @@ ON CONFLICT (user_id, group_jid) DO UPDATE SET
     name = excluded.name, members = excluded.members, updated_at = excluded.updated_at
 WHERE group_names.name <> excluded.name OR group_names.members <> excluded.members`
 	deleteLeftGroupsSQL = `DELETE FROM group_names WHERE user_id = ?
+AND group_jid NOT IN (SELECT value FROM json_each(?))`
+	// deleteLeftGroupMembersSQL drops the members of the groups the user left,
+	// in the same transaction as deleteLeftGroupsSQL.
+	deleteLeftGroupMembersSQL = `DELETE FROM group_members WHERE user_id = ?
 AND group_jid NOT IN (SELECT value FROM json_each(?))`
 )
 
@@ -121,12 +126,26 @@ func (s *Store) ReplaceGroupNames(ctx context.Context, userID string, groups []G
 		}
 	}
 
-	if _, err = tx.ExecContext(ctx, deleteLeftGroupsSQL, userID, string(kept)); err != nil {
-		return fmt.Errorf("store: replace group names: drop left groups: %w", err)
+	if err = dropLeftGroups(ctx, tx, userID, string(kept)); err != nil {
+		return err
 	}
 
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("store: replace group names: commit: %w", err)
+	}
+
+	return nil
+}
+
+// dropLeftGroups deletes the groups missing from kept (a JSON array of group
+// ids) and their members, inside the caller's transaction.
+func dropLeftGroups(ctx context.Context, tx *sql.Tx, userID, kept string) error {
+	if _, err := tx.ExecContext(ctx, deleteLeftGroupsSQL, userID, kept); err != nil {
+		return fmt.Errorf("store: replace group names: drop left groups: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, deleteLeftGroupMembersSQL, userID, kept); err != nil {
+		return fmt.Errorf("store: replace group names: drop members of left groups: %w", err)
 	}
 
 	return nil

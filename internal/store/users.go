@@ -343,6 +343,7 @@ func (s *Store) forgetTouch(id string) {
 var deleteUserChildren = []string{
 	`DELETE FROM chat_anchors WHERE user_id = ?`,
 	`DELETE FROM group_names WHERE user_id = ?`,
+	`DELETE FROM group_members WHERE user_id = ?`,
 	`DELETE FROM user_clients WHERE user_id = ?`,
 }
 

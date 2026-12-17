@@ -46,7 +46,7 @@ const keyFacts = (): string[] => [
   '- For: WhatsApp users who use Claude or ChatGPT. Nothing to install: paste one connector URL.',
   "- Risk: the client is unofficial. WhatsApp's terms do not allow unofficial clients, and WhatsApp can restrict or ban an account that uses one.",
   '- Price: free, with no promise of availability. The server is open source under the MIT license, and you can run your own copy.',
-  `- Privacy: message content stays in memory only: a chat's messages are dropped ${RETENTION_HOURS} hours after the last message was received, sent or fetched in that chat, and never written to disk or to logs. Per chat, the chat id plus the id, direction and time of the last message are stored on disk until unlink, session death or ${INACTIVITY_DAYS} days of inactivity, and so are the name and member count of each joined group.`,
+  `- Privacy: message content stays in memory only: a chat's messages are dropped ${RETENTION_HOURS} hours after the last message was received, sent or fetched in that chat, and never written to disk or to logs. Per chat, the chat id plus the id, direction and time of the last message are stored on disk until unlink, session death or ${INACTIVITY_DAYS} days of inactivity, and so are the name and member count of each joined group and, per group whose members were listed, each member's id, name, phone number and admin flag.`,
   `- Limits: ${READS_PER_MINUTE} reading calls and ${WRITES_PER_MINUTE} writing calls per user per minute. Sending: ${MAX_SEND_ITEMS} messages per call, ${SEND_SPACING_SECONDS} seconds apart, ${SENDS_PER_HOUR} per hour and ${SENDS_PER_DAY} per day per account.`,
   `- Operator: ${OPERATOR_NAME}. ${NOT_AFFILIATED}`,
   '',

@@ -74,7 +74,7 @@ export const TOOLS: readonly Tool[] = [
   { name: 'read_chat', summary: 'Read the messages of one chat, and page back to older ones. Reading does not mark anything as read.', group: 'chats' },
   { name: 'list_contacts', summary: 'Find a contact by name or phone number in the address book WhatsApp synced to the linked device.', group: 'directory' },
   { name: 'list_groups', summary: 'List the groups you joined, with their member counts.', group: 'directory' },
-  { name: 'list_group_members', summary: 'List the members of one group: name, phone number when known, admin or not. Read from WhatsApp when asked; the server keeps no member list.', group: 'directory' },
+  { name: 'list_group_members', summary: 'List the members of one group: name, phone number when known, admin or not. Read from WhatsApp when asked, then stored for that group.', group: 'directory' },
   { name: 'send_messages', summary: 'Send text messages, up to 10 per call, to your chats, contacts and groups, optionally as a reply or with @mentions in a group. No preview, no undo. Not available yet on the hosted service.', group: 'send' },
   { name: 'revoke_messages', summary: 'Delete your own messages for everyone, up to 10 per call. Recipients see "This message was deleted". Not available yet on the hosted service.', group: 'send' },
   { name: 'edit_messages', summary: 'Replace the text of your own messages up to 18 minutes after sending. Recipients see an "Edited" label. Not available yet on the hosted service.', group: 'send' },
@@ -114,7 +114,7 @@ export const STORED: readonly string[] = [
   'Your WhatsApp session: some secrets encrypted, device keys, contacts and phone numbers in clear',
   'Per chat: its id, plus the id, direction and time of its last message',
   'Per joined group: its name and member count',
-  'Group members: the server keeps no list, but the WhatsApp client library stores their id-to-number mappings with its other contact data',
+  'Per group whose members were listed: the id, name, phone number and admin flag of each member. The WhatsApp client library also stores their id-to-number mappings with its other contact data',
   'Which assistant apps connected, such as Claude or ChatGPT',
 ];
 
@@ -150,12 +150,12 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Does it store my messages?',
-    answer: `Message content stays in memory only: a chat's messages are dropped ${RETENTION_HOURS} hours after the last message was received, sent or fetched in that chat. It is never written to disk or to logs. A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and size caps bound it. On disk, the server keeps per chat the chat id plus the id, direction and time of the last message, until unlink, session death or ${INACTIVITY_DAYS} days of inactivity, and so are the name and member count of each joined group. WhatsApp\u2019s client library stores contact data and the message ids it needs for decryption.`,
+    answer: `Message content stays in memory only: a chat's messages are dropped ${RETENTION_HOURS} hours after the last message was received, sent or fetched in that chat. It is never written to disk or to logs. A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and size caps bound it. On disk, the server keeps per chat the chat id plus the id, direction and time of the last message, until unlink, session death or ${INACTIVITY_DAYS} days of inactivity, and so are the name and member count of each joined group and, for groups whose members were listed, each member\u2019s id, name, phone number and admin flag. WhatsApp\u2019s client library stores contact data and the message ids it needs for decryption.`,
   },
   {
     question: 'Can it see who is in my groups?',
     answer:
-      'Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.',
+      `Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data.`,
   },
   {
     question: 'Can it send messages for me?',

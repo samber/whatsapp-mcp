@@ -51,7 +51,7 @@ const CNIL_URL = 'https://www.cnil.fr/';
     as its kind and its caption.
   </p>
   <p>
-    Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data. They reach your
+    Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data. Members are third parties: their names and phone numbers are stored without their involvement. When asked, the list reaches your
     assistant like any other result, and so its provider.
   </p>
 

@@ -21,9 +21,9 @@ var publicTexts = []string{
 
 // groupMembersPhrase is the sentence every full-list public text carries since
 // list_group_members returns third parties' names and numbers: they are read
-// when asked, the server keeps no member list, and the client library stores
+// when asked, stored on disk per listed group, and the client library stores
 // id-to-number mappings.
-const groupMembersPhrase = "group member lists (names and phone numbers) are read from whatsapp when asked; the server keeps no member list, but the whatsapp client library stores the id-to-number mappings of members with its other contact data"
+const groupMembersPhrase = "group member lists are read from whatsapp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the whatsapp client library also stores the id-to-number mappings of members with its other contact data"
 
 // disclosurePhrases must appear in every public text, compared in lower case with
 // whitespace runs collapsed so line wrapping does not matter.
@@ -53,6 +53,7 @@ var warningDisclosurePhrases = []string{
 // started from.
 var forbiddenPhrases = []string{
 	"at most 6 hours",
+	"keeps no member list",
 	"24 hours",
 	"trakt",
 	"chatgpt plugin",

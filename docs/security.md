@@ -69,7 +69,7 @@ Some session secrets are encrypted at rest; device keys, pre-keys, contacts and 
 - The pre-key private keys (`whatsmeow_pre_keys`).
 - Every id column (chat, sender and contact ids, which contain phone numbers), contact names and push names (`whatsmeow_contacts`).
 - The map between WhatsApp's two kinds of account ids and phone numbers (`whatsmeow_lid_map`), and chat settings (`whatsmeow_chat_settings`).
-- The application's own tables: `users`, `chat_anchors`, `group_names`, `waitlist`, and the authorization server's rows.
+- The application's own tables: `users`, `chat_anchors`, `group_names`, `group_members`, `waitlist`, and the authorization server's rows.
 
 Consequences:
 
@@ -94,7 +94,7 @@ Consequences:
 - A restart, an idle disconnect (30 minutes without use), an unlink and a session death empty the buffer of the user. While an MCP subscription is open for the user, their session stays connected and is never idle.
 - A subscription notification names the resource, and for every chat the chat id, to the user's own MCP client only; it never holds message text, and the server never logs it.
 - Media is never downloaded: a media message is kept as its kind and its caption.
-- Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data. `list_group_members` is a read tool: one request to WhatsApp per call, no server table and no server cache of member lists; the WhatsApp client library keeps its own group cache in memory and stores id-to-number mappings and contact data on disk, as it does for `list_groups`.
+- Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data. `list_group_members` is a read tool: one request to WhatsApp per call. The mention check of `send_messages` makes the same request. After each non-empty answer the server replaces that group's rows in the table `group_members` (`user_id`, `group_jid`, `member_jid`, `name`, `number`, `admin`, `updated_at`), in clear and never logged. An empty answer or a failed request writes nothing and keeps the stored rows. A group over 1024 members, or a user over 50 000 stored member rows, is not stored; a name is cut at 400 bytes. The rows are deleted with the user (unlink, session death, 180 days of inactivity, last client disconnect), and a group the user left is deleted at the next group refresh. The server never fetches members on its own, and nothing reads the stored rows yet. Members are third parties whose names and numbers are stored without their knowledge. The WhatsApp client library also keeps its own group cache in memory and stores id-to-number mappings and contact data on disk, as it does for `list_groups`.
 - The send quotas and the `ref` memory of `send_messages` are in memory too, and reset on restart.
 
 ## Hosts and redirects

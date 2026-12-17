@@ -24,7 +24,7 @@ This is an independent open source project, not affiliated with or endorsed by W
 - **Message content stays in memory only**: a chat's messages are dropped 6 hours after the last message was received, sent or fetched in that chat. It is never written to disk or to logs. A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and size caps bound it. The operator of a self-hosted instance can set a shorter window with `MESSAGE_RETENTION`.
 - **Some metadata is on disk.** Per chat, the chat id plus the id, direction and time of the last message are stored until unlink, session death or 180 days of inactivity. These chat ids are your contacts' phone numbers and group ids. Per joined group, its name and member count are stored the same way. It is deleted at once, with the device logged out, when the last assistant connected to the account disconnects: it revokes its access, a refresh token is reused, or its access expires. The WhatsApp client library also stores contact data (names, push names) and the message ids it needs for decryption.
 - **Text only.** Media is never downloaded: a media message shows as its kind and its caption.
-- **No member list on disk.** Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.
+- **Group members are stored on disk once listed.** Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data.
 - **No read receipts, no presence.** Reading never marks a message as read, and the server never sends an online or typing signal. Do not assume that your contacts can never notice the linked device.
 
 Details: [Security notes](docs/security.md) and the [privacy policy](https://whatsapp-mcp.samber.dev/privacy).
@@ -39,7 +39,7 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 | `read_chat` | Messages of one chat from memory, asking your phone when it holds too few. Takes `chat` (a chat id or a phone number such as `+33612345678`), `before` (the `next_before` of the previous page), `limit` (default 20, maximum 50) and `response_format` (`concise` or `detailed`). |
 | `list_contacts` | Contacts of your address book that WhatsApp synced to the linked device, optionally filtered by `query` (`limit`, default 50, maximum 200). |
 | `list_groups` | Groups you joined, with member counts (`limit`, default 50, maximum 200). |
-| `list_group_members` | Members of one joined group you name by id: id, name, phone number when known, admin flag. Fetched from WhatsApp when asked; the server keeps no member list. Names are untrusted text. |
+| `list_group_members` | Members of one joined group you name by id: id, name, phone number when known, admin flag. Fetched from WhatsApp when asked, then stored on disk for that group. Names are untrusted text. |
 | `connection_status` | Whether the link works: `linked`, `connecting`, `needs_pairing` or `temporarily_banned`, plus `writes_enabled`. |
 | `send_messages` | Sends text messages at once, no preview and no undo. Takes `items`, 1 to 10, each `{to, text, ref}` plus optional `reply_to` and `mentions`. |
 | `revoke_messages` | Deletes your own messages for everyone. Takes `items`, 1 to 10, each `{chat, message_id}`. The assistant must ask you first. |
@@ -53,7 +53,7 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 - `to` is a chat id from the read tools, or a phone number with its country code. A recipient that is not one of your chats, contacts or groups is refused.
 - Every item gets its own result (`sent`, `failed`, `not_sent` or `duplicate`), never all or nothing. An item with a `ref` already used in the last 6 hours is not sent again, so retrying a timed-out call with the same refs cannot send twice.
 - Text only: no media. Sending sets no online or typing state and marks nothing as read.
-- `reply_to` quotes a message of the same chat that the server still holds in memory: read the chat first and pass the message id. `mentions` works in groups only: pass 1 to 20 member ids from `list_group_members`, and write `@` followed by the number part of each id in the text.
+- `reply_to` quotes a message of the same chat that the server still holds in memory: read the chat first and pass the message id. `mentions` works in groups only: pass 1 to 20 member ids from `list_group_members`, and write `@` followed by the number part of each id in the text. A mention check reads the group's members and stores them, as `list_group_members` does.
 
 `revoke_messages` and `edit_messages` details:
 
