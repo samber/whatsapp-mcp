@@ -55,17 +55,49 @@ type AuthRows interface {
 	PurgeUnusedClients(ctx context.Context, usedBefore, neverUsedBefore time.Time) (int, error)
 }
 
-// Run performs the cleanup and the purge once, then every job on its
-// interval, until ctx is done. The first pass runs at start so frequent
+// Observer receives the counts the census job reads, for metrics;
+// *obs.Metrics implements it.
+type Observer interface {
+	Census(c store.Census)
+}
+
+// noObserver drops every event.
+type noObserver struct{}
+
+func (noObserver) Census(store.Census) {}
+
+// Option configures Run.
+type Option func(*runner)
+
+// WithObserver reports the census counts to o.
+func WithObserver(o Observer) Option {
+	return func(r *runner) { r.obs = o }
+}
+
+// runner carries what the options set.
+type runner struct {
+	obs Observer
+}
+
+// Run performs the cleanup, the purge and the census once, then every job on
+// its interval, until ctx is done. The first pass runs at start so frequent
 // restarts never skip the daily purge. The last_seen_at flush has no first
-// pass: nothing is pending at start. It shares this goroutine with the purge,
-// so a flush and a purge never overlap. now is the clock; time.Now in
-// production.
-func Run(ctx context.Context, st *store.Store, auth AuthRows, ul Unlinker, now func() time.Time) {
+// pass: nothing is pending at start. The census follows each flush, so its
+// active-user counts are as fresh as the database. It shares this goroutine
+// with the purge, so a flush and a purge never overlap. now is the clock;
+// time.Now in production.
+func Run(ctx context.Context, st *store.Store, auth AuthRows, ul Unlinker, now func() time.Time, opts ...Option) {
+	r := &runner{obs: noObserver{}}
+
+	for _, opt := range opts {
+		opt(r)
+	}
+
 	var orphans orphanSweeper
 
 	cleanupPass(ctx, st, auth, &orphans, now)
 	purge(ctx, st, auth, ul, now)
+	r.census(ctx, st, now)
 
 	flush := time.NewTicker(touchFlushInterval)
 	defer flush.Stop()
@@ -82,6 +114,7 @@ func Run(ctx context.Context, st *store.Store, auth AuthRows, ul Unlinker, now f
 			return
 		case <-flush.C:
 			flushTouches(ctx, st)
+			r.census(ctx, st, now)
 		case <-hourly.C:
 			cleanupPass(ctx, st, auth, &orphans, now)
 		case <-daily.C:
@@ -96,6 +129,18 @@ func flushTouches(ctx context.Context, st *store.Store) {
 	if err := st.FlushTouches(ctx); err != nil {
 		logError(ctx, "jobs: flush last seen", err)
 	}
+}
+
+// census reads the aggregate counts for the gauges. A failure is logged and
+// the gauges keep their last values until the next tick.
+func (r *runner) census(ctx context.Context, st *store.Store, now func() time.Time) {
+	c, err := st.Census(ctx, now())
+	if err != nil {
+		logError(ctx, "jobs: census", err)
+		return
+	}
+
+	r.obs.Census(c)
 }
 
 // cleanupPass is the hourly job: the expired authorization rows, then the
