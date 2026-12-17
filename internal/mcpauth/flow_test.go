@@ -835,3 +835,44 @@ func TestFlow_PendingBudget(t *testing.T) {
 		t.Errorf("Retry-After = %q, want whole seconds", busy.Header.Get("Retry-After"))
 	}
 }
+
+func TestPending_AuthorizeURLReplaysRequest(t *testing.T) {
+	t.Parallel()
+
+	var got string
+
+	env := newFlowEnv(t, func(_ http.ResponseWriter, _ *http.Request, p *mcpauth.Pending) (mcpauth.FinishResult, error) {
+		got = p.AuthorizeURL()
+		return mcpauth.FinishResult{UserID: signInUser}, nil
+	})
+	b := conformance.NewBrowser(t, env.srv.URL)
+
+	wantCodeRedirect(t, env.approve(t, b), env.srv.URL)
+
+	u, err := url.Parse(got)
+	if err != nil {
+		t.Fatalf("AuthorizeURL %q: %v", got, err)
+	}
+
+	if want := env.srv.URL + "/oauth/authorize"; u.Scheme+"://"+u.Host+u.Path != want {
+		t.Errorf("AuthorizeURL = %q, want path %s", got, want)
+	}
+
+	q := u.Query()
+	if q.Get("client_id") != flowClientID || q.Get("state") != flowState || q.Get("code_challenge") != flowChallenge() {
+		t.Errorf("AuthorizeURL %q lacks the client's request", got)
+	}
+
+	// Following it starts a fresh sign-in: the consent page comes back.
+	if again := b.Get(got); again.Status != http.StatusOK {
+		t.Errorf("replay = %d, want the consent page: %s", again.Status, again.Body)
+	}
+}
+
+func TestPending_AuthorizeURLEmptyForAppKinds(t *testing.T) {
+	t.Parallel()
+
+	if got := (&mcpauth.Pending{ID: "x", Kind: "app"}).AuthorizeURL(); got != "" {
+		t.Errorf("AuthorizeURL of an app kind = %q, want empty", got)
+	}
+}
