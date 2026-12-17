@@ -38,6 +38,9 @@ var (
 	// deathReasons are why a session died (wa.ReasonLoggedOut, ReasonBanned,
 	// ReasonOther).
 	deathReasons = []string{"logged_out", "banned", labelOther}
+	// undecryptableKinds are the kinds of unreadable message (wa.UndecryptableFailed,
+	// wa.UndecryptableUnavailable).
+	undecryptableKinds = []string{"undecryptable", "unavailable", labelOther}
 	// phoneRefusals are why a linking-code request was refused.
 	phoneRefusals = []string{"rate", "cooldown", "full", labelOther}
 )
@@ -66,6 +69,7 @@ type Metrics struct {
 	upstreamRequests *prometheus.CounterVec
 	sessionDeaths    *prometheus.CounterVec
 	phoneRefused     *prometheus.CounterVec
+	undecryptable    *prometheus.CounterVec
 	waitlistSignups  prometheus.Counter
 	anchorsStored    prometheus.Gauge
 
@@ -92,6 +96,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name:      "pairing_phone_code_refused_total",
 			Help:      "Linking-code requests refused, by reason (rate, cooldown, full).",
 		}, []string{labelReason}),
+		undecryptable: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "undecryptable_messages_total",
+			Help:      "Messages that reached a session unreadable and are lost to it, by kind (undecryptable, unavailable).",
+		}, []string{labelKind}),
 		waitlistSignups: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "waitlist_signups_total",
@@ -143,7 +152,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited,
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
-		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.waitlistSignups, m.anchorsStored)
+		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.waitlistSignups, m.anchorsStored)
 
 	return m
 }
@@ -194,6 +203,15 @@ func (m *Metrics) SessionDeath(reason string) {
 	}
 
 	m.sessionDeaths.WithLabelValues(fixed(reason, deathReasons, labelOther)).Inc()
+}
+
+// Undecryptable records one message that reached a session unreadable.
+func (m *Metrics) Undecryptable(kind string) {
+	if m == nil {
+		return
+	}
+
+	m.undecryptable.WithLabelValues(fixed(kind, undecryptableKinds, labelOther)).Inc()
 }
 
 // PhoneCodeRefused records one refused linking-code request.

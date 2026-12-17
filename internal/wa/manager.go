@@ -107,6 +107,9 @@ type Hooks struct {
 	// AnchorsFlushed runs after each successful anchor write, outside the
 	// batcher's locks; ctx is the flush's.
 	AnchorsFlushed func(ctx context.Context)
+	// Undecryptable runs for each message that reached a session unreadable,
+	// with UndecryptableFailed or UndecryptableUnavailable.
+	Undecryptable func(kind string)
 }
 
 // ManagerConfig sets the Manager's limits; zero values select the defaults.
@@ -122,6 +125,9 @@ type ManagerConfig struct {
 	// LogoutWait bounds a device logout at unlink; zero selects
 	// offlineLogoutTimeout.
 	LogoutWait time.Duration
+	// OfflineSyncWait bounds the wait for the end of the queued events after a
+	// connection; zero selects OfflineSyncTimeout.
+	OfflineSyncWait time.Duration
 }
 
 // ManagerDeps are the Manager's collaborators. Store, Devices, Keyring and
@@ -182,6 +188,31 @@ type Manager struct {
 
 var _ Provider = (*Manager)(nil)
 
+// withDefaults returns c with every zero or negative limit set to its default.
+func (c ManagerConfig) withDefaults() ManagerConfig {
+	if c.MaxLiveSessions <= 0 {
+		c.MaxLiveSessions = defaultMaxLiveSessions
+	}
+
+	if c.IdleTimeout <= 0 {
+		c.IdleTimeout = defaultIdleTimeout
+	}
+
+	if c.HistoryWait <= 0 {
+		c.HistoryWait = HistoryWaitTimeout
+	}
+
+	if c.OfflineSyncWait <= 0 {
+		c.OfflineSyncWait = OfflineSyncTimeout
+	}
+
+	if c.LogoutWait <= 0 {
+		c.LogoutWait = offlineLogoutTimeout
+	}
+
+	return c
+}
+
 // NewManager builds a Manager. It panics when a required dependency is nil: a
 // wiring bug, better caught at startup than as a nil dereference later.
 func NewManager(cfg ManagerConfig, deps ManagerDeps) *Manager {
@@ -196,21 +227,7 @@ func NewManager(cfg ManagerConfig, deps ManagerDeps) *Manager {
 		panic("wa: NewManager requires a keyring")
 	}
 
-	if cfg.MaxLiveSessions <= 0 {
-		cfg.MaxLiveSessions = defaultMaxLiveSessions
-	}
-
-	if cfg.IdleTimeout <= 0 {
-		cfg.IdleTimeout = defaultIdleTimeout
-	}
-
-	if cfg.HistoryWait <= 0 {
-		cfg.HistoryWait = HistoryWaitTimeout
-	}
-
-	if cfg.LogoutWait <= 0 {
-		cfg.LogoutWait = offlineLogoutTimeout
-	}
+	cfg = cfg.withDefaults()
 
 	if deps.Log == nil {
 		deps.Log = slog.New(slog.DiscardHandler)

@@ -28,6 +28,9 @@ const (
 	// testShortWait is the phone wait of the timeout tests: long enough for a
 	// synchronous fake answer, short enough to keep the suite fast.
 	testShortWait = 200 * time.Millisecond
+	// testOfflineWait is the fixture's wait for the end of the queued events: the
+	// fake client never sends the marker, so the calls must not wait long for it.
+	testOfflineWait = time.Millisecond
 	// testRetention is the buffer window of the fixture.
 	testRetention = 6 * time.Hour
 	// testNowTS is the fixture's clock and message time (unix seconds): in the
@@ -63,6 +66,11 @@ func withMaxLive(n int) fixtureOption {
 	return func(c *ManagerConfig, _ *ManagerDeps, _ *managerFixture) { c.MaxLiveSessions = n }
 }
 
+// withOfflineWait sets how long chat calls wait for the end of the queued events.
+func withOfflineWait(d time.Duration) fixtureOption {
+	return func(c *ManagerConfig, _ *ManagerDeps, _ *managerFixture) { c.OfflineSyncWait = d }
+}
+
 func withWait(d time.Duration) fixtureOption {
 	return func(c *ManagerConfig, _ *ManagerDeps, _ *managerFixture) { c.HistoryWait = d }
 }
@@ -93,7 +101,7 @@ func newManagerFixture(t *testing.T, opts ...fixtureOption) *managerFixture {
 	f.raw = f.wrapped.Container
 	f.buf = msgbuf.New(msgbuf.Config{Retention: testRetention}, f.clock.Now)
 
-	cfg := ManagerConfig{IdleTimeout: testIdle, Draining: f.draining, HistoryWait: testShortWait}
+	cfg := ManagerConfig{IdleTimeout: testIdle, Draining: f.draining, HistoryWait: testShortWait, OfflineSyncWait: testOfflineWait}
 	deps := ManagerDeps{
 		Store:   f.st,
 		Devices: f.wrapped,

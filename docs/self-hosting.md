@@ -144,6 +144,7 @@ With `--metrics`, the endpoint serves these metrics, all prefixed `whatsapp_mcp_
 | `live_sessions` | Gauge. WhatsApp sessions held by the server, connecting ones included. |
 | `pairings_in_progress` | Gauge. Pairing pages open and not yet claimed or expired. |
 | `session_deaths_total` | `reason`: `logged_out`, `banned`, `other`. Sessions WhatsApp ended. Watch `banned`. |
+| `undecryptable_messages_total` | `kind`: `undecryptable`, `unavailable`. Messages that reached a session unreadable and are lost to it. A steady rate means missing messages in group chats. |
 | `pairing_phone_code_refused_total` | `reason`: `rate`, `cooldown`, `full`. Linking-code requests refused before WhatsApp. |
 | `anchors_stored` | Gauge. Chat anchors on disk, all users; refreshed at start and after each anchor write. |
 | `anchors_dropped_total` | Invalid chat anchors refused since start. |

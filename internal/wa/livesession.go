@@ -79,6 +79,15 @@ type liveSession struct {
 	// groupsAt is the time of the last group refresh attempt of this session,
 	// zero before the first.
 	groupsAt time.Time
+	// offlineDone closes when the server finished delivering the events queued
+	// while the device was offline; offlineClosed tells it did. A reconnection
+	// starts a new one.
+	offlineDone   chan struct{}
+	offlineClosed bool
+	// gaps marks chats where a message reached this session unreadable: their
+	// newest messages may be missing for the rest of the session, whatever
+	// arrives later.
+	gaps map[string]bool
 	// wait is the phone request in flight, nil when none.
 	wait *phoneWait
 }
@@ -113,6 +122,9 @@ func newLiveSession(m *Manager, userID string) *liveSession {
 		stale:     make(map[string]bool),
 		confirmed: make(map[string]bool),
 		late:      make(map[string]int),
+
+		offlineDone: make(chan struct{}),
+		gaps:        make(map[string]bool),
 	}
 }
 
@@ -365,6 +377,7 @@ func clamp(v, def, maxV int) int {
 }
 
 func (s *liveSession) chats(ctx context.Context, limit int) (ChatList, error) {
+	s.awaitOfflineSync(ctx)
 	s.refreshGroupsIfStale(ctx)
 
 	if err := s.acquire(ctx); err != nil {
@@ -619,6 +632,8 @@ func (s *liveSession) readChat(ctx context.Context, chat, before string, limit i
 		return Page{}, err
 	}
 
+	s.awaitOfflineSync(ctx)
+
 	if err := s.acquire(ctx); err != nil {
 		return Page{}, err
 	}
@@ -785,7 +800,7 @@ func (s *liveSession) page(held []msgbuf.Message, chat string, cur cursor, sourc
 
 	if cur.isZero() {
 		s.mu.Lock()
-		p.MayBeStale = s.stale[chat]
+		p.MayBeStale = s.stale[chat] || s.gaps[chat]
 		s.mu.Unlock()
 	}
 
@@ -919,6 +934,12 @@ func (s *liveSession) handle(evt any) {
 		return
 	}
 
+	s.dispatch(evt)
+}
+
+// dispatch hands an event of a live session to its handler. The caller holds
+// evMu shared and has checked that the session did not end.
+func (s *liveSession) dispatch(evt any) {
 	switch e := evt.(type) {
 	case liveEvent:
 		s.onLive(e.Msg)
@@ -936,6 +957,10 @@ func (s *liveSession) handle(evt any) {
 		s.onOutdated()
 	case connectedEvent:
 		s.onConnected()
+	case offlineCompletedEvent:
+		s.onOfflineCompleted(e.Count)
+	case undecryptableEvent:
+		s.onUndecryptable(e)
 	}
 }
 
@@ -1151,4 +1176,5 @@ func (s *liveSession) onConnected() {
 	s.stale = make(map[string]bool)
 	s.confirmed = make(map[string]bool)
 	s.late = make(map[string]int)
+	s.offlineDone, s.offlineClosed = make(chan struct{}), false
 }

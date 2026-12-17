@@ -21,6 +21,7 @@ func exercise(m *Metrics) {
 	m.Grant("authorization_code")
 	m.UpstreamRequest("send", "ok")
 	m.SessionDeath("banned")
+	m.Undecryptable("unavailable")
 	m.WaitlistSignup()
 	m.PhoneCodeRefused("rate")
 	m.SetAnchorsStored(3)
@@ -249,6 +250,7 @@ func TestMetrics_RuntimeFamilies(t *testing.T) {
 		"anchors_stored":                   nil,
 		"anchors_dropped_total":            nil,
 		"session_deaths_total":             {"reason"},
+		"undecryptable_messages_total":     {"kind"},
 		"waitlist_signups_total":           nil,
 		"pairing_phone_code_refused_total": {"reason"},
 	}

@@ -95,7 +95,10 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - **Anchor**: chat JID, message id, from-me flag, time in seconds of chat's newest known message. History requests return messages before it.
   - Stored in `chat_anchors`, flushed every 3 minutes in one batch, never regresses (`WHERE excluded.ts > chat_anchors.ts`).
   - At most `MaxChatsPerUser` rows per user; deleted with user.
-- **Offline queue**: messages WhatsApp delivers at reconnect; completeness unverified.
+- **Offline queue**: messages WhatsApp delivers at reconnect; completeness unverified, WhatsApp loss is undetectable from the client.
+  - `SynchronousAck` is on (`wa.NewClient`): a queued message is acknowledged after the session buffered it.
+  - `list_chats` and `read_chat` wait up to `OfflineSyncTimeout` (5 s) for the end marker (`OfflineSyncCompleted`) of the connection.
+  - An unreadable message (`UndecryptableMessage`) flags its chat `MayBeStale` for the session and counts in `undecryptable_messages_total`. Never request a re-send from the phone: it adds phone traffic.
 - **Recent-chats request**: anchor-less peer request type 15, sent once after (re)connect; opportunistic, partial chat list on failure.
 - **`MayBeStale` / `Incomplete`**: `read_chat` page flags. Stale: no newer message confirmed this session. Incomplete: phone did not answer in time.
 - **Retention buffer**: `internal/msgbuf`. Chat's messages expire together `MESSAGE_RETENTION` after chat's last add (received, sent or fetched). Reads do not extend it.
