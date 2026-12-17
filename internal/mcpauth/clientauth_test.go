@@ -462,7 +462,7 @@ func TestClientAuth_StoredKeysRechecked(t *testing.T) {
 
 	env := newAuthEnv(t)
 
-	weak, err := rsa.GenerateKey(rand.Reader, weakRSABits)
+	weak, err := rsa.GenerateKey(rand.Reader, weakRSABits) //nolint:gosec // G403: the test needs a key below the RSA floor to prove it is refused
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}

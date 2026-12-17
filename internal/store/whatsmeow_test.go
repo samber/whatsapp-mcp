@@ -257,12 +257,12 @@ func TestEnsureDataDir_WarnsOnWideDirWithoutPath(t *testing.T) {
 	t.Parallel()
 
 	dir := filepath.Join(t.TempDir(), "wide-secret-dirname")
-	if err := os.Mkdir(dir, testWideDirMode); err != nil {
+	if err := os.Mkdir(dir, testWideDirMode); err != nil { //nolint:gosec // G301: the test needs a directory wider than the service accepts
 		t.Fatalf("Mkdir: %v", err)
 	}
 
 	// Mkdir applies the umask: set the mode the test needs explicitly.
-	if err := os.Chmod(dir, testWideDirMode); err != nil {
+	if err := os.Chmod(dir, testWideDirMode); err != nil { //nolint:gosec // G302: same wide mode, set explicitly because Mkdir applies the umask
 		t.Fatalf("Chmod: %v", err)
 	}
 
@@ -300,11 +300,11 @@ func TestOpenWithLogger_WarnsOnceOnWideDir(t *testing.T) {
 	t.Parallel()
 
 	dir := filepath.Join(t.TempDir(), "data")
-	if err := os.Mkdir(dir, testWideDirMode); err != nil {
+	if err := os.Mkdir(dir, testWideDirMode); err != nil { //nolint:gosec // G301: the test needs a directory wider than the service accepts
 		t.Fatalf("Mkdir: %v", err)
 	}
 
-	if err := os.Chmod(dir, testWideDirMode); err != nil {
+	if err := os.Chmod(dir, testWideDirMode); err != nil { //nolint:gosec // G302: same wide mode, set explicitly because Mkdir applies the umask
 		t.Fatalf("Chmod: %v", err)
 	}
 
@@ -341,11 +341,11 @@ func TestOpen_TightensExistingWideFile(t *testing.T) {
 
 	const wideFileMode = 0o644
 
-	if err := os.WriteFile(path, nil, wideFileMode); err != nil {
+	if err := os.WriteFile(path, nil, wideFileMode); err != nil { //nolint:gosec // G306: the test needs a file wider than the service accepts
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	if err := os.Chmod(path, wideFileMode); err != nil {
+	if err := os.Chmod(path, wideFileMode); err != nil { //nolint:gosec // G302: same wide mode, set explicitly because WriteFile applies the umask
 		t.Fatalf("Chmod: %v", err)
 	}
 
