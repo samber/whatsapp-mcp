@@ -783,6 +783,27 @@ func (m *Manager) Unlink(ctx context.Context, userID string) (UnlinkResult, erro
 	return m.release(ctx, userID, devJID, true)
 }
 
+// UnlinkIfAbandoned is Unlink for the end of one MCP client: it unlinks the
+// user only while no client other than exceptClientID keeps them linked (see
+// store.DeleteUserIfAbandoned for what keeps one, and for grace). The check
+// and the row deletion are one transaction, so a client that pairs
+// meanwhile keeps its phone. It reports whether it unlinked; an already
+// deleted user is not an error and unlinks nothing.
+func (m *Manager) UnlinkIfAbandoned(ctx context.Context, userID, exceptClientID string, grace time.Duration) (UnlinkResult, bool, error) {
+	deleted, devJID, err := m.st.DeleteUserIfAbandoned(ctx, userID, exceptClientID, grace)
+	if err != nil {
+		return UnlinkResult{}, false, fmt.Errorf("wa: unlink abandoned user: %w", err)
+	}
+
+	if !deleted {
+		return UnlinkResult{}, false, nil
+	}
+
+	res, err := m.release(ctx, userID, devJID, true)
+
+	return res, true, err
+}
+
 // Release ends a user whose rows were already deleted (the inactivity purge's
 // DeleteUserIfInactive) with the device JID they returned. A live session is
 // logged out; an idle device is not connected for it, since a device unused

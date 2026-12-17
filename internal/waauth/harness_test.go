@@ -347,7 +347,8 @@ func (h *harness) signIn() (*conformance.Browser, conformance.Answer) {
 	return b, h.signInWith(b)
 }
 
-// signInWith runs a sign-in in browser b, which may hold other sign-ins.
+// signInWith runs a sign-in of the shared MCP client in browser b, which may
+// hold other sign-ins.
 func (h *harness) signInWith(b *conformance.Browser) conformance.Answer {
 	h.t.Helper()
 
@@ -358,6 +359,13 @@ func (h *harness) signInWith(b *conformance.Browser) conformance.Answer {
 
 	clientID := h.clientID
 	h.mu.Unlock()
+
+	return h.signInAs(b, clientID)
+}
+
+// signInAs runs a sign-in of the MCP client clientID in browser b.
+func (h *harness) signInAs(b *conformance.Browser, clientID string) conformance.Answer {
+	h.t.Helper()
 
 	sum := sha256.Sum256([]byte(strings.Repeat("v", 43)))
 	q := url.Values{

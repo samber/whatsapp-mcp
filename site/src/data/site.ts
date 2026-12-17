@@ -168,7 +168,7 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'How do I disconnect and erase my data?',
-    answer: `Ask your assistant to unlink. Unlink logs the device out and deletes your data at once. The data is also deleted when the WhatsApp session ends, and removing the device under Linked devices in WhatsApp on your phone ends it at the next connection. Accounts unused for ${INACTIVITY_DAYS} days are purged. To have everything deleted at once, e-mail the operator at ${OPERATOR_EMAIL}.`,
+    answer: `Ask your assistant to unlink. Unlink logs the device out and deletes your data at once. The data is also deleted when the last assistant connected to your account disconnects, and when the WhatsApp session ends, and removing the device under Linked devices in WhatsApp on your phone ends it at the next connection. Accounts unused for ${INACTIVITY_DAYS} days are purged. To have everything deleted at once, e-mail the operator at ${OPERATOR_EMAIL}.`,
   },
   {
     question: 'Is it affiliated with WhatsApp?',

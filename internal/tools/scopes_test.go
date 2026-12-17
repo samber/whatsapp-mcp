@@ -14,7 +14,7 @@ import (
 // unknown users, as the store answers.
 type fakeScopes map[string][]string
 
-func (f fakeScopes) Scopes(_ context.Context, userID string) ([]string, error) {
+func (f fakeScopes) Scopes(_ context.Context, userID, _ string) ([]string, error) {
 	scopes, ok := f[userID]
 	if !ok {
 		return nil, store.ErrNotFound
@@ -26,7 +26,7 @@ func (f fakeScopes) Scopes(_ context.Context, userID string) ([]string, error) {
 // errScopes fails every lookup, like a database that is down.
 type errScopes struct{}
 
-func (errScopes) Scopes(context.Context, string) ([]string, error) {
+func (errScopes) Scopes(context.Context, string, string) ([]string, error) {
 	return nil, errors.New("database down")
 }
 

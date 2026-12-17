@@ -18,7 +18,7 @@ func scopesOf(t *testing.T, h *harness) []string {
 		return nil
 	}
 
-	got, err := h.st.Scopes(context.Background(), u.ID)
+	got, err := h.st.Scopes(context.Background(), u.ID, h.clientID)
 	if err != nil {
 		t.Fatalf("Scopes: %v", err)
 	}

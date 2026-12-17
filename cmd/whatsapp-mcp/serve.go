@@ -265,7 +265,8 @@ type appDeps struct {
 	authStore *mcpauth.Store
 	sessions  wa.Provider
 	// accounts serves connection_status and unlink; the session manager in
-	// production.
+	// production, which also unlinks a user whose last MCP client ended
+	// (clientUnlinker).
 	accounts tools.Accounts
 	upstream mcpauth.Upstream
 	log      *slog.Logger
@@ -287,6 +288,11 @@ type app struct {
 // newApp builds the HTTP surface: the authorization server with its upstream
 // sign-in, and the MCP endpoint behind its bearer check.
 func newApp(d appDeps) (*app, error) {
+	// An MCP client that loses its last token (revoked, reused, expired)
+	// leaves the phone linked while another client holds it, and unlinks it
+	// when it was the last. A hook the caller set stays.
+	d.auth.OnGrantEnded = clientEndHook(d)
+
 	authSrv, err := mcpauth.New(d.auth, d.authStore, d.upstream)
 	if err != nil {
 		return nil, err

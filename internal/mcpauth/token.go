@@ -40,7 +40,10 @@ var (
 // any grant check, so a refused client never learns whether its code or
 // refresh token is valid.
 func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// A refresh token reused past its window revokes its whole family: the
+	// pair that loses its last live token is reported by refuseToken, before
+	// the refusal is written.
+	ctx, _ := withEndedGrants(r.Context())
 	// fosite sets no-store on its own answers; this covers every path.
 	w.Header().Set("Cache-Control", cacheControlNoStore)
 
@@ -95,6 +98,7 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) refuseToken(ctx context.Context, w http.ResponseWriter, r *http.Request, ar fosite.AccessRequester, err error) {
 	err = unverifiableGrant(r.PostForm.Get(paramGrantType), err)
 
+	s.st.fireEnded(ctx, endedGrantsOf(ctx))
 	s.logTokenError(ctx, r, ar, err)
 	s.provider.WriteAccessError(ctx, w, ar, err)
 }
@@ -196,7 +200,9 @@ func isForm(r *http.Request) bool {
 // looked up. Revoking either token of a grant revokes the access and the
 // refresh tokens of the grant; a token of another client is left alone.
 func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// The pair whose tokens the revocation deactivates is reported before the
+	// answer is written.
+	ctx, ended := withEndedGrants(r.Context())
 
 	w.Header().Set("Cache-Control", cacheControlNoStore)
 
@@ -214,6 +220,7 @@ func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request) {
 		s.log.InfoContext(ctx, "mcpauth: revocation request served")
 	}
 
+	s.st.fireEnded(ctx, ended)
 	s.writeRevocation(ctx, w, err)
 }
 

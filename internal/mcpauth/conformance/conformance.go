@@ -101,6 +101,8 @@ func Run(t *testing.T, f Factory) {
 	t.Run("Token/RefreshWrongResourceInvalidTarget", func(t *testing.T) { caseTokenRefreshWrongResource(t, f) })
 	t.Run("Token/CodeReplayRevokesGrant", func(t *testing.T) { caseTokenCodeReplayRevokesGrant(t, f) })
 	t.Run("Revoke/AccessAndRefresh", func(t *testing.T) { caseRevokeAccessAndRefresh(t, f) })
+	t.Run("Revoke/ReportsEndedGrant", func(t *testing.T) { caseRevokeReportsEndedGrant(t, f) })
+	t.Run("Refresh/ReuseReportsEndedGrant", func(t *testing.T) { caseRefreshReuseReportsEndedGrant(t, f) })
 	t.Run("Revoke/AssertionChecked", func(t *testing.T) { caseRevokeAssertionChecked(t, f) })
 	t.Run("CIMD/RefusedDocumentFailsClosedThenRecovers", func(t *testing.T) {
 		caseCIMDRefusedDocumentFailsClosedThenRecovers(t, f)

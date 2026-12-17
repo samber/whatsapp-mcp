@@ -145,6 +145,7 @@ With `--metrics`, the endpoint serves these metrics, all prefixed `whatsapp_mcp_
 | `pairings_in_progress` | Gauge. Pairing pages open and not yet claimed or expired. |
 | `session_deaths_total` | `reason`: `logged_out`, `banned`, `other`. Sessions WhatsApp ended. Watch `banned`. |
 | `undecryptable_messages_total` | `kind`: `undecryptable`, `unavailable`. Messages that reached a session unreadable and are lost to it. A steady rate means missing messages in group chats. |
+| `client_disconnects_total` | `result`: `kept`, `unlinked`, `error`. MCP clients that lost their last token (revoked, a refresh token reused, or expired). `kept`: another client still holds the phone. `unlinked`: it was the last one, so the device was logged out and the user's data deleted. |
 | `pairing_phone_code_refused_total` | `reason`: `rate`, `cooldown`, `full`. Linking-code requests refused before WhatsApp. |
 | `anchors_stored` | Gauge. Chat anchors on disk, all users; refreshed at start and after each anchor write. |
 | `anchors_dropped_total` | Invalid chat anchors refused since start. |
@@ -176,7 +177,7 @@ The `msgbuf_*` gauges answer "how much memory does the buffer use and how fast d
 
 Message text and sender names live in memory only. Per user, the buffer is capped at 2000 messages, 2 MiB of accounted bytes and 500 chats, and one stored text at 16 KiB. These caps evict the oldest messages by date.
 
-**Erasing a user.** A user runs `unlink` (their assistant calls it after asking them): the server deletes the session and every row about them. The same happens when the WhatsApp session ends; removing the device under Linked devices on the phone ends it at the next connection. Run `whatsapp-mcp disconnect` to delete at once. Users unused for 180 days are purged daily, and so are clients unused for 180 days or never used within a day of registering. The database lives on your volume, so your backups hold this data until they expire.
+**Erasing a user.** A user runs `unlink` (their assistant calls it after asking them): the server deletes the session and every row about them. The same happens when the last assistant connected to the account disconnects (it revokes its access, a refresh token is reused, or its access expires): another assistant on the same phone keeps the link, and only its own permission choice is deleted. The same happens when the WhatsApp session ends; removing the device under Linked devices on the phone ends it at the next connection. Run `whatsapp-mcp disconnect` to delete at once. Users unused for 180 days are purged daily, and so are clients unused for 180 days or never used within a day of registering. The database lives on your volume, so your backups hold this data until they expire.
 
 ## Website
 

@@ -41,10 +41,11 @@ const (
 	redactedAllowlistSuffix = " numbers]"
 )
 
-// ScopeReader reads what a user allowed at pairing; *store.Store implements it.
-// ErrNotFound (store) means the user is gone.
+// ScopeReader reads what a user allowed an MCP client at pairing;
+// *store.Store implements it. A client with no saved choice reads as no
+// scope. ErrNotFound (store) means the user is gone.
 type ScopeReader interface {
-	Scopes(ctx context.Context, userID string) ([]string, error)
+	Scopes(ctx context.Context, userID, clientID string) ([]string, error)
 }
 
 // AccountJIDs reads the WhatsApp account JID a user paired; *store.Store
@@ -141,7 +142,15 @@ func (d Deps) filtersToolsPerUser() bool {
 	return d.ReadOnly && d.ReadOnlyAllowlist.Len() > 0 || d.Scopes != nil && d.sendRegistered()
 }
 
-// scopeGate refuses a call whose scope the user did not grant at pairing:
+// callerClient is the OAuth client the call's bearer token was issued to,
+// empty without one: a client the store knows no choice for, so no scope.
+func callerClient(ctx context.Context) string {
+	id, _ := mcpauth.ClientID(ctx)
+
+	return id
+}
+
+// scopeGate refuses a call whose scope the user did not grant its client at pairing:
 // "write" for a tool that writes, "read" for the others, nothing for an
 // Unscoped tool. Without a ScopeReader (nullable) no scope is enforced.
 func (d Deps) scopeGate(ctx context.Context, userID string, spec Spec) error {
@@ -154,7 +163,7 @@ func (d Deps) scopeGate(ctx context.Context, userID string, spec Spec) error {
 		need, denied = store.ScopeWrite, msgWriteNotAllowed
 	}
 
-	granted, err := d.Scopes.Scopes(ctx, userID)
+	granted, err := d.Scopes.Scopes(ctx, userID, callerClient(ctx))
 	if errors.Is(err, store.ErrNotFound) {
 		return newToolError(msgNeedsPairing)
 	}
@@ -179,7 +188,7 @@ func (d Deps) scopeGate(ctx context.Context, userID string, spec Spec) error {
 // cache. A user row that is gone reads as false.
 func (d Deps) writesEnabled(ctx context.Context, userID string) (bool, error) {
 	if d.Scopes != nil {
-		granted, err := d.Scopes.Scopes(ctx, userID)
+		granted, err := d.Scopes.Scopes(ctx, userID, callerClient(ctx))
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
 		}

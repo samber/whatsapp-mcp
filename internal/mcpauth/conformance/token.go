@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -734,4 +735,90 @@ func wantRefusalLogged(t *testing.T, logs *LogRecorder, since int, id, marker st
 	if !warned {
 		t.Errorf("no warning from the token or revocation endpoint names the client and the class of its refused document")
 	}
+}
+
+// endedRecorder collects the client ids an OnGrantEnded hook was told about.
+// The user id is the app's own (the fake upstream's user is replaced by the
+// app's), so it is only required to be set.
+type endedRecorder struct {
+	mu    sync.Mutex
+	pairs []string
+}
+
+func (r *endedRecorder) hook(_ context.Context, userID, clientID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if userID == "" {
+		clientID += " (no user)"
+	}
+
+	r.pairs = append(r.pairs, clientID)
+}
+
+// want fails unless the hook was told exactly the clients in want, in order.
+// The server tells the hook before it answers, so no waiting is needed.
+func (r *endedRecorder) want(t *testing.T, want ...string) {
+	t.Helper()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !slices.Equal(r.pairs, want) {
+		t.Fatalf("OnGrantEnded pairs = %q, want %q", r.pairs, want)
+	}
+}
+
+// caseRevokeReportsEndedGrant pins OnGrantEnded for a revocation: the pair is
+// reported once the client holds no live token of the user, not while another
+// grant of the same pair lives.
+func caseRevokeReportsEndedGrant(t *testing.T, f Factory) {
+	t.Helper()
+
+	rec := &endedRecorder{}
+	cfg := baseConfig()
+	cfg.OnGrantEnded = rec.hook
+
+	srv := f(t, NewFakeUpstream("user-1"), cfg)
+	c := tokenClient{srv: srv, id: registerPublicClient(t, srv)}
+
+	first, second := c.signIn(t), c.signIn(t)
+
+	wantRevoked(t, c.revoke(t, first.refresh, hintRefreshToken))
+	rec.want(t)
+
+	wantRevoked(t, c.revoke(t, second.access, hintAccessToken))
+	rec.want(t, c.id)
+
+	// Another client's revocation of this client's token ends nothing.
+	third := c.signIn(t)
+	other := tokenClient{srv: srv, id: registerPublicClient(t, srv)}
+	_ = other.revoke(t, third.access, hintAccessToken)
+
+	rec.want(t, c.id)
+}
+
+// caseRefreshReuseReportsEndedGrant pins OnGrantEnded for the reuse of a
+// refresh token past its window: the revoked family leaves the pair without a
+// live token, so the pair is reported.
+func caseRefreshReuseReportsEndedGrant(t *testing.T, f Factory) {
+	t.Helper()
+
+	rec := &endedRecorder{}
+	clock := &offsetClock{}
+	cfg := baseConfig()
+	cfg.Now = clock.now
+	cfg.OnGrantEnded = rec.hook
+
+	srv := f(t, NewFakeUpstream("user-1"), cfg)
+	c := tokenClient{srv: srv, id: registerPublicClient(t, srv)}
+
+	first := c.signIn(t)
+	wantTokenPair(t, c.refresh(t, first.refresh))
+	rec.want(t)
+
+	clock.advance(pastRefreshReuseWindow)
+
+	wantGrantRefused(t, c.refresh(t, first.refresh))
+	rec.want(t, c.id)
 }
