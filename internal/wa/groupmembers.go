@@ -11,6 +11,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 
 	"github.com/samber/whatsapp-mcp/internal/logerr"
+	"github.com/samber/whatsapp-mcp/internal/store"
 )
 
 const (
@@ -109,7 +110,28 @@ func (s *liveSession) GroupMembers(ctx context.Context, groupJID string) (GroupM
 		})
 	}
 
+	// After every whatsmeow call: no store write spans a request. An empty
+	// answer is never stored, it would erase the rows of an earlier one.
+	if len(out) > 0 {
+		s.storeMembers(ctx, jid, out)
+	}
+
 	return GroupMembers{Members: out}, nil
+}
+
+// storeMembers makes the stored members of the group match members, which must
+// be the complete answer of a successful request. A failed write is logged by
+// type and never changes the answer of the call.
+func (s *liveSession) storeMembers(ctx context.Context, jid types.JID, members []GroupMember) {
+	rows := make([]store.GroupMember, 0, len(members))
+	for _, m := range members {
+		rows = append(rows, store.GroupMember{MemberJID: m.JID, Name: m.Name, Number: m.Number, Admin: m.Admin})
+	}
+
+	if err := s.m.st.ReplaceGroupMembers(ctx, s.userID, jid.String(), rows); err != nil {
+		// Only the error's type: store errors can carry an id or a number.
+		s.m.log.WarnContext(ctx, "group members not stored", slog.String("user_id", s.userID), slog.String("error_type", logerr.Type(err)))
+	}
 }
 
 // groupInfoError maps a failed group request to the sentinel the tool shows.

@@ -70,9 +70,11 @@ type Session interface {
 	// WhatsApp's servers once; a failed request is ErrPhoneUnavailable.
 	Groups(ctx context.Context, limit int) ([]Group, error)
 	// GroupMembers lists the members of one joined group. It asks WhatsApp's
-	// servers once and keeps no member list; whatsmeow itself caches the group
-	// in memory and stores the id-to-number mappings it learns. A group id that is not a group chat id
-	// is ErrInvalidGroup; a group the user is not in, or that does not exist,
+	// servers once, then stores the answer on disk (ids, names, numbers and
+	// admin flags, replacing the group's earlier rows); a failed write never
+	// changes the answer. whatsmeow also caches the group in memory and stores
+	// the id-to-number mappings it learns. A group id that is not a group chat
+	// id is ErrInvalidGroup; a group the user is not in, or that does not exist,
 	// is ErrNotGroupMember; any other failed request is ErrPhoneUnavailable.
 	GroupMembers(ctx context.Context, groupJID string) (GroupMembers, error)
 	// ResolveRecipient returns r's chat id when it is a chat the user already
