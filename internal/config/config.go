@@ -45,6 +45,8 @@ const (
 	// write acts on the user's WhatsApp account (sending messages), and WhatsApp
 	// can restrict accounts that act in bursts.
 	defaultRateLimitWrites = 30
+	// defaultMaxInFlightRequests bounds the MCP requests running at once: each holds a goroutine and may hold WhatsApp calls, and one instance serves every user. 1000 stays far above normal traffic (tool calls last a few seconds).
+	defaultMaxInFlightRequests = 1000
 	// defaultRateLimitGlobal is WhatsApp requests per minute across all users:
 	// well under what one human-paced linked device per user sends.
 	defaultRateLimitGlobal = 300
@@ -109,6 +111,7 @@ const (
 	flagRateLimitReads      = "rate-limit-reads"
 	flagRateLimitWrites     = "rate-limit-writes"
 	flagRateLimitGlobal     = "rate-limit-global"
+	flagMaxInFlightRequests = "max-in-flight-requests"
 	flagGlobalSendPerHour   = "global-send-per-hour"
 	flagGlobalSendPerDay    = "global-send-per-day"
 	flagSiteURL             = "site-url"
@@ -157,6 +160,8 @@ type Config struct {
 	RateLimitWrites int
 	// RateLimitGlobal caps requests per minute across all users.
 	RateLimitGlobal int
+	// MaxInFlightRequests caps the MCP requests running at once.
+	MaxInFlightRequests int
 	// GlobalSendPerHour and GlobalSendPerDay cap the messages sent across all
 	// users per sliding hour and day; GlobalSendPerHour <= GlobalSendPerDay.
 	GlobalSendPerHour int
@@ -234,6 +239,7 @@ func (c Config) logAttrs() []slog.Attr {
 		slog.Int("rate_limit_reads", c.RateLimitReads),
 		slog.Int("rate_limit_writes", c.RateLimitWrites),
 		slog.Int("rate_limit_global", c.RateLimitGlobal),
+		slog.Int("max_in_flight_requests", c.MaxInFlightRequests),
 		slog.Int("global_send_per_hour", c.GlobalSendPerHour),
 		slog.Int("global_send_per_day", c.GlobalSendPerDay),
 		slog.String("site_url", printedURL(c.SiteURL)),
@@ -271,16 +277,16 @@ func EnvName(flagName string) string {
 
 // raw holds flag values before validation.
 type raw struct {
-	baseURL, listen, dbPath, logLevel                string
-	metricsPath, metricsListen, metricsUser          string
-	metricsPassword, metricsPasswordFile             string
-	siteURL, openAIAppsChallenge                     string
-	messageRetention, readOnlyAllowlist              string
-	trustedProxyHeader                               string
-	readOnly                                         bool
-	enableDCR, metrics                               bool
-	rateLimitReads, rateLimitWrites, rateLimitGlobal int
-	globalSendPerHour, globalSendPerDay              int
+	baseURL, listen, dbPath, logLevel                                     string
+	metricsPath, metricsListen, metricsUser                               string
+	metricsPassword, metricsPasswordFile                                  string
+	siteURL, openAIAppsChallenge                                          string
+	messageRetention, readOnlyAllowlist                                   string
+	trustedProxyHeader                                                    string
+	readOnly                                                              bool
+	enableDCR, metrics                                                    bool
+	rateLimitReads, rateLimitWrites, rateLimitGlobal, maxInFlightRequests int
+	globalSendPerHour, globalSendPerDay                                   int
 }
 
 // newFlagSet registers every flag with its default taken from the env var when
@@ -357,6 +363,7 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	integer(&r.rateLimitReads, flagRateLimitReads, defaultRateLimitReads, "per-user reads per minute")
 	integer(&r.rateLimitWrites, flagRateLimitWrites, defaultRateLimitWrites, "per-user writes per minute")
 	integer(&r.rateLimitGlobal, flagRateLimitGlobal, defaultRateLimitGlobal, "requests per minute across all users")
+	integer(&r.maxInFlightRequests, flagMaxInFlightRequests, defaultMaxInFlightRequests, "MCP requests running at once across all users")
 	integer(&r.globalSendPerHour, flagGlobalSendPerHour, limits.DefaultGlobalSendsPerHour, "messages sent per hour across all users")
 	integer(&r.globalSendPerDay, flagGlobalSendPerDay, limits.DefaultGlobalSendsPerDay, "messages sent per day across all users")
 	str(&r.siteURL, flagSiteURL, "", "website URL that GET / redirects to")
@@ -592,17 +599,18 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 	}
 
 	cfg := Config{
-		Listen:          r.listen,
-		DBPath:          r.dbPath,
-		EncryptionKeys:  strings.TrimSpace(getenv(envEncryptionKeys)),
-		EnableDCR:       r.enableDCR,
-		Metrics:         r.metrics,
-		MetricsPath:     r.metricsPath,
-		MetricsListen:   r.metricsListen,
-		MetricsUser:     r.metricsUser,
-		RateLimitReads:  r.rateLimitReads,
-		RateLimitWrites: r.rateLimitWrites,
-		RateLimitGlobal: r.rateLimitGlobal,
+		Listen:              r.listen,
+		DBPath:              r.dbPath,
+		EncryptionKeys:      strings.TrimSpace(getenv(envEncryptionKeys)),
+		EnableDCR:           r.enableDCR,
+		Metrics:             r.metrics,
+		MetricsPath:         r.metricsPath,
+		MetricsListen:       r.metricsListen,
+		MetricsUser:         r.metricsUser,
+		RateLimitReads:      r.rateLimitReads,
+		RateLimitWrites:     r.rateLimitWrites,
+		RateLimitGlobal:     r.rateLimitGlobal,
+		MaxInFlightRequests: r.maxInFlightRequests,
 		// Both quotas are checked in validateRates.
 		GlobalSendPerHour: r.globalSendPerHour,
 		GlobalSendPerDay:  r.globalSendPerDay,
@@ -742,6 +750,10 @@ func validateRates(cfg Config) []error {
 
 	if cfg.RateLimitGlobal <= 0 {
 		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagRateLimitGlobal, cfg.RateLimitGlobal))
+	}
+
+	if cfg.MaxInFlightRequests <= 0 {
+		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlightRequests, cfg.MaxInFlightRequests))
 	}
 
 	return append(errs, validateSendQuota(cfg)...)

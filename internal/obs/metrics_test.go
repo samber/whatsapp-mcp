@@ -250,6 +250,9 @@ func TestMetrics_RuntimeFamilies(t *testing.T) {
 	want := map[string][]string{
 		"upstream_requests_total":          {"op", "result"},
 		"live_sessions":                    nil,
+		"requests_in_flight":               nil,
+		"requests_in_flight_max":           nil,
+		"requests_refused_total":           nil,
 		"pairings_in_progress":             nil,
 		"anchors_stored":                   nil,
 		"anchors_dropped_total":            nil,
