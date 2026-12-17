@@ -327,7 +327,7 @@ Behaviors worth knowing:
 
 ## 7. Sending messages
 
-`send_messages` is the only tool that writes to WhatsApp. It is batched, paced and quota-limited.
+Three tools write to WhatsApp: `send_messages`, `revoke_messages` and `edit_messages`. They share one batch runner, so all three are batched, paced and quota-limited the same way. The diagram shows `send_messages`.
 
 ```mermaid
 sequenceDiagram
@@ -374,6 +374,8 @@ Rules in code:
 - Recipients must be a known chat, an address-book contact or a joined group. Messaging unknown numbers is the main ban trigger.
 - Text only. No media, no presence, no typing state.
 - A sent message enters the buffer like a received one and restarts its chat's retention window.
+- `reply_to` must name a message held in the buffer for that chat; its sender and text fill the quote. `mentions` work in groups only: each id must be a current member (one member request per group per call) and appear as `@<number>` in the text.
+- `revoke_messages` and `edit_messages` act only on the user's own messages held in the buffer: revoke up to 47 hours after sending, edit up to 18 minutes, text messages only. Each change counts as one send in the quotas and spacing. A revoke drops the message from the buffer; an edit replaces its text and keeps its time. Recipients see "This message was deleted" or an "Edited" label; notification previews and backups on their phones can keep the old text.
 
 ## 8. Rate limits and quotas
 
@@ -452,6 +454,8 @@ flowchart LR
 | Rate state, quotas, refs, pairing slots                                                        | yes                 | never                        | Restart                                                        |
 
 A chat's messages are dropped 6 hours after the last message received, sent or fetched in that chat (the default of `MESSAGE_RETENTION`, which cannot be set higher). For each chat, its id plus the id, direction and time of its last message stay on disk until unlink, session death or 180 days without use.
+
+Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.
 
 Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear. The database file is not encrypted as a whole.
 
