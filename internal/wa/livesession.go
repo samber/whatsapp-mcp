@@ -76,6 +76,18 @@ type liveSession struct {
 	late     map[string]int
 	banned   bool
 	banUntil time.Time
+	// groupsAt is the time of the last group refresh attempt of this session,
+	// zero before the first.
+	groupsAt time.Time
+	// offlineDone closes when the server finished delivering the events queued
+	// while the device was offline; offlineClosed tells it did. A reconnection
+	// starts a new one.
+	offlineDone   chan struct{}
+	offlineClosed bool
+	// gaps marks chats where a message reached this session unreadable: their
+	// newest messages may be missing for the rest of the session, whatever
+	// arrives later.
+	gaps map[string]bool
 	// wait is the phone request in flight, nil when none.
 	wait *phoneWait
 }
@@ -110,6 +122,9 @@ func newLiveSession(m *Manager, userID string) *liveSession {
 		stale:     make(map[string]bool),
 		confirmed: make(map[string]bool),
 		late:      make(map[string]int),
+
+		offlineDone: make(chan struct{}),
+		gaps:        make(map[string]bool),
 	}
 }
 
@@ -362,10 +377,27 @@ func clamp(v, def, maxV int) int {
 }
 
 func (s *liveSession) chats(ctx context.Context, limit int) (ChatList, error) {
+	s.awaitOfflineSync(ctx)
+	s.refreshGroupsIfStale(ctx)
+
 	if err := s.acquire(ctx); err != nil {
 		return ChatList{}, err
 	}
 	defer s.release()
+
+	// Until the phone has answered on this connection, the chats the server
+	// already holds answer the call: a list needs no phone request, which keeps
+	// the traffic to WhatsApp to what a read of a chat needs. Only a server that
+	// knows no chat asks the phone.
+	s.mu.Lock()
+	answered := s.fillOK
+	s.mu.Unlock()
+
+	if !answered {
+		if list, ok := s.storedChats(ctx, limit); ok {
+			return list, nil
+		}
+	}
 
 	if err := s.fillOnce(ctx); err != nil {
 		return ChatList{}, err
@@ -376,7 +408,10 @@ func (s *liveSession) chats(ctx context.Context, limit int) (ChatList, error) {
 	s.mu.Unlock()
 
 	if ok {
-		return ChatList{Chats: summaries(s.m.buf.Chats(s.userID, limit))}, nil
+		list := summaries(s.m.buf.Chats(s.userID, limit))
+		s.resolveTitles(ctx, list)
+
+		return ChatList{Chats: list}, nil
 	}
 
 	return s.partialChats(ctx, limit)
@@ -499,6 +534,8 @@ func (s *liveSession) partialChats(ctx context.Context, limit int) (ChatList, er
 		return ChatList{}, ErrPhoneUnavailable
 	}
 
+	s.resolveTitles(ctx, l.out)
+
 	return ChatList{Chats: l.out, Partial: true}, nil
 }
 
@@ -528,7 +565,7 @@ func (s *liveSession) anchorChats(ctx context.Context) ([]ChatSummary, error) {
 
 	out := make([]ChatSummary, 0, len(anchors))
 	for _, a := range anchors {
-		out = append(out, ChatSummary{JID: a.ChatJID, IsGroup: isGroupJID(a.ChatJID)})
+		out = append(out, ChatSummary{JID: a.ChatJID, IsGroup: isGroupJID(a.ChatJID), LastMessageAt: time.Unix(a.TS, 0)})
 	}
 
 	return out, nil
@@ -594,6 +631,8 @@ func (s *liveSession) readChat(ctx context.Context, chat, before string, limit i
 	if err != nil {
 		return Page{}, err
 	}
+
+	s.awaitOfflineSync(ctx)
 
 	if err := s.acquire(ctx); err != nil {
 		return Page{}, err
@@ -761,7 +800,7 @@ func (s *liveSession) page(held []msgbuf.Message, chat string, cur cursor, sourc
 
 	if cur.isZero() {
 		s.mu.Lock()
-		p.MayBeStale = s.stale[chat]
+		p.MayBeStale = s.stale[chat] || s.gaps[chat]
 		s.mu.Unlock()
 	}
 
@@ -895,6 +934,12 @@ func (s *liveSession) handle(evt any) {
 		return
 	}
 
+	s.dispatch(evt)
+}
+
+// dispatch hands an event of a live session to its handler. The caller holds
+// evMu shared and has checked that the session did not end.
+func (s *liveSession) dispatch(evt any) {
 	switch e := evt.(type) {
 	case liveEvent:
 		s.onLive(e.Msg)
@@ -912,6 +957,10 @@ func (s *liveSession) handle(evt any) {
 		s.onOutdated()
 	case connectedEvent:
 		s.onConnected()
+	case offlineCompletedEvent:
+		s.onOfflineCompleted(e.Count)
+	case undecryptableEvent:
+		s.onUndecryptable(e)
 	}
 }
 
@@ -1127,4 +1176,5 @@ func (s *liveSession) onConnected() {
 	s.stale = make(map[string]bool)
 	s.confirmed = make(map[string]bool)
 	s.late = make(map[string]int)
+	s.offlineDone, s.offlineClosed = make(chan struct{}), false
 }

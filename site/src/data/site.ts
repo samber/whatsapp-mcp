@@ -110,12 +110,13 @@ export const STORED: readonly string[] = [
   'Your WhatsApp account id (it contains your phone number) and your device id',
   'Your WhatsApp session: some secrets encrypted, device keys, contacts and phone numbers in clear',
   'Per chat: its id, plus the id, direction and time of its last message',
+  'Per joined group: its name and member count',
   'Which assistant apps connected, such as Claude or ChatGPT',
 ];
 
 /** What the server never writes to disk or to logs. Mirrors the privacy policy and docs/self-hosting.md "What the server stores". */
 export const NEVER_STORED: readonly string[] = [
-  'Message text, sender names and chat titles: in memory only, dropped 6 hours after the last message of a chat',
+  'Message text and sender names: in memory only, dropped 6 hours after the last message of a chat',
   'Media: it is never downloaded',
   'The tool inputs and outputs exchanged with your assistant',
 ];
@@ -145,7 +146,7 @@ export const FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Does it store my messages?',
-    answer: `Message content stays in memory only: a chat's messages are dropped ${RETENTION_HOURS} hours after the last message was received, sent or fetched in that chat. It is never written to disk or to logs. A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and size caps bound it. On disk, the server keeps per chat the chat id plus the id, direction and time of the last message, until unlink, session death or ${INACTIVITY_DAYS} days of inactivity, and WhatsApp\u2019s client library stores contact data and the message ids it needs for decryption.`,
+    answer: `Message content stays in memory only: a chat's messages are dropped ${RETENTION_HOURS} hours after the last message was received, sent or fetched in that chat. It is never written to disk or to logs. A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and size caps bound it. On disk, the server keeps per chat the chat id plus the id, direction and time of the last message, until unlink, session death or ${INACTIVITY_DAYS} days of inactivity, and so are the name and member count of each joined group. WhatsApp\u2019s client library stores contact data and the message ids it needs for decryption.`,
   },
   {
     question: 'Can it send messages for me?',
@@ -173,4 +174,4 @@ export const FAQ: readonly FaqEntry[] = [
 ];
 
 /** Date (YYYY-MM-DD) of the last change to the privacy policy or the terms. Update it with every edit of either page. */
-export const LEGAL_UPDATED = '2026-12-16';
+export const LEGAL_UPDATED = '2026-12-17';

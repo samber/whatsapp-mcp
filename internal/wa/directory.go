@@ -101,6 +101,9 @@ func (s *liveSession) Groups(ctx context.Context, limit int) ([]Group, error) {
 		return nil, fmt.Errorf("wa: joined groups: %w", ErrPhoneUnavailable)
 	}
 
+	// The answer is the complete group list, so it also refreshes the stored names.
+	s.storeGroups(ctx, groups)
+
 	out := make([]Group, 0, len(groups))
 	for _, g := range groups {
 		out = append(out, Group{JID: g.JID.String(), Name: g.Name, Members: len(g.Participants)})

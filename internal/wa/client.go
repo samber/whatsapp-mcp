@@ -77,6 +77,11 @@ func NewClient(dev *wastore.Device, kr *crypto.Keyring, log *slog.Logger) (*what
 	cli := whatsmeow.NewClient(dev, newWALogger(log, whatsmeowModule).Sub("client"))
 	cli.EnableDecryptedEventBuffer = false
 	cli.UseRetryMessageStore = false
+	// WhatsApp deletes a queued message once it is acknowledged. By default
+	// whatsmeow acknowledges before the event handlers run, so a message the
+	// session had not yet buffered (a crash, a shutdown) would be gone for good.
+	// Acknowledging after the handlers return keeps it queued until it is held.
+	cli.SynchronousAck = true
 
 	return cli, nil
 }

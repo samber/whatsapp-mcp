@@ -28,6 +28,9 @@ const (
 	// testShortWait is the phone wait of the timeout tests: long enough for a
 	// synchronous fake answer, short enough to keep the suite fast.
 	testShortWait = 200 * time.Millisecond
+	// testOfflineWait is the fixture's wait for the end of the queued events: the
+	// fake client never sends the marker, so the calls must not wait long for it.
+	testOfflineWait = time.Millisecond
 	// testRetention is the buffer window of the fixture.
 	testRetention = 6 * time.Hour
 	// testNowTS is the fixture's clock and message time (unix seconds): in the
@@ -63,6 +66,11 @@ func withMaxLive(n int) fixtureOption {
 	return func(c *ManagerConfig, _ *ManagerDeps, _ *managerFixture) { c.MaxLiveSessions = n }
 }
 
+// withOfflineWait sets how long chat calls wait for the end of the queued events.
+func withOfflineWait(d time.Duration) fixtureOption {
+	return func(c *ManagerConfig, _ *ManagerDeps, _ *managerFixture) { c.OfflineSyncWait = d }
+}
+
 func withWait(d time.Duration) fixtureOption {
 	return func(c *ManagerConfig, _ *ManagerDeps, _ *managerFixture) { c.HistoryWait = d }
 }
@@ -93,7 +101,7 @@ func newManagerFixture(t *testing.T, opts ...fixtureOption) *managerFixture {
 	f.raw = f.wrapped.Container
 	f.buf = msgbuf.New(msgbuf.Config{Retention: testRetention}, f.clock.Now)
 
-	cfg := ManagerConfig{IdleTimeout: testIdle, Draining: f.draining, HistoryWait: testShortWait}
+	cfg := ManagerConfig{IdleTimeout: testIdle, Draining: f.draining, HistoryWait: testShortWait, OfflineSyncWait: testOfflineWait}
 	deps := ManagerDeps{
 		Store:   f.st,
 		Devices: f.wrapped,
@@ -1031,10 +1039,8 @@ func TestChats_FillFailureReturnsPartial(t *testing.T) {
 	userID, _ := f.linkUser(t, "0001")
 	ctx := context.Background()
 
-	if _, err := f.st.UpsertAnchors(ctx, userID, []store.Anchor{{ChatJID: testOtherChat, MsgID: "a1", TS: testNowTS}}); err != nil {
-		t.Fatalf("UpsertAnchors: %v", err)
-	}
-
+	// No stored anchor and no buffered chat: the phone is asked, and when it
+	// does not answer, the contacts stand in for the list.
 	s, c := f.live(t, userID)
 	c.ContactsMap = map[types.JID]types.ContactInfo{testChatJID(): {Found: true, FullName: "Carol"}}
 
@@ -1043,12 +1049,12 @@ func TestChats_FillFailureReturnsPartial(t *testing.T) {
 		t.Fatalf("Chats: %v", err)
 	}
 
-	if !list.Partial || len(list.Chats) != 2 {
-		t.Fatalf("Chats = %+v, want a partial list of the stored anchor and the contact", list)
+	if !list.Partial || list.Stored || len(list.Chats) != 1 {
+		t.Fatalf("Chats = %+v, want a partial list of the contact, not a stored one", list)
 	}
 
-	if list.Chats[0].JID != testOtherChat || list.Chats[1].Title != "Carol" {
-		t.Errorf("Chats = %+v, want the anchor first, then the contact", list.Chats)
+	if list.Chats[0].Title != "Carol" || c.Count(watest.CallRequestRecentChats) != 1 {
+		t.Errorf("Chats = %+v, recent-chats requests = %d; want the contact and one request", list.Chats, c.Count(watest.CallRequestRecentChats))
 	}
 }
 

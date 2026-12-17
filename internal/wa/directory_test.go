@@ -208,7 +208,7 @@ func TestReadTools_NeverMarkRead(t *testing.T) {
 
 	allowed := map[string]bool{
 		watest.CallConnect: true, watest.CallAddEventHandler: true, watest.CallRequestHistory: true,
-		watest.CallRequestRecentChats: true, watest.CallContacts: true, watest.CallJoinedGroups: true,
+		watest.CallRequestRecentChats: true, watest.CallContacts: true, watest.CallContact: true, watest.CallJoinedGroups: true,
 	}
 
 	called := map[string]bool{}

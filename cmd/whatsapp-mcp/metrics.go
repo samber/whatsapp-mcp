@@ -24,6 +24,7 @@ func sessionHooks(metrics *obs.Metrics, st *store.Store, log *slog.Logger) wa.Ho
 	return wa.Hooks{
 		SessionDeath:    metrics.SessionDeath,
 		UpstreamRequest: metrics.UpstreamRequest,
+		Undecryptable:   metrics.Undecryptable,
 		AnchorsFlushed:  func(ctx context.Context) { refreshAnchorsStored(ctx, metrics, st, log) },
 	}
 }

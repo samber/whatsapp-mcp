@@ -192,7 +192,13 @@ func TestTranslate_SessionEvents(t *testing.T) {
 		"connected":              {&events.Connected{}, connectedEvent{}},
 		"recent-chats peer data": {peerAnswer(), recentAnswerEvent{}},
 		"client outdated":        {&events.ClientOutdated{}, clientOutdatedEvent{}},
-		"revoke":                 {protocolMsg(waE2E.ProtocolMessage_REVOKE, nil), revokeEvent{Chat: testChatJID().String(), ID: "target", Sender: testChatJID().String()}},
+		"offline queue done":     {&events.OfflineSyncCompleted{Count: 12}, offlineCompletedEvent{Count: 12}},
+		"unreadable message": {
+			&events.UndecryptableMessage{Info: testInfo(), IsUnavailable: true},
+			undecryptableEvent{Chat: testChatJID().String(), Unavailable: true},
+		},
+		"undecryptable message": {&events.UndecryptableMessage{Info: testInfo()}, undecryptableEvent{Chat: testChatJID().String()}},
+		"revoke":                {protocolMsg(waE2E.ProtocolMessage_REVOKE, nil), revokeEvent{Chat: testChatJID().String(), ID: "target", Sender: testChatJID().String()}},
 		"edit": {
 			protocolMsg(waE2E.ProtocolMessage_MESSAGE_EDIT, &waE2E.Message{Conversation: new("fixed")}),
 			editEvent{Chat: testChatJID().String(), ID: "target", Text: "fixed", Sender: testChatJID().String()},

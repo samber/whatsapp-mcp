@@ -101,9 +101,15 @@ type ChatList struct {
 	// Chats are ordered by newest activity first.
 	Chats []ChatSummary
 	// Partial is true when the phone gave no chat list and the entries come
-	// from the fallback sources (stored anchors, buffer, contacts, groups),
-	// without last-message times.
+	// from what the server already holds (buffer, stored anchors, contacts,
+	// groups). Entries from the contact and group sources carry no
+	// last-message time.
 	Partial bool
+	// Stored is true when the phone was not asked at all: the list is the
+	// buffer's chats and the stored anchors, newest first, with the
+	// last-message time of each and an unread count only for chats the buffer
+	// holds. Partial is true too.
+	Stored bool
 	// Throttled is true when the request budget refused the phone request, so
 	// the phone was not asked.
 	Throttled bool

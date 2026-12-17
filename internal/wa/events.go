@@ -33,6 +33,15 @@ const (
 	ReasonOther = "other"
 )
 
+// Kinds of unreadable message, a fixed set for the undecryptable_messages_total
+// metric.
+const (
+	// UndecryptableFailed: a ciphertext arrived and did not decrypt.
+	UndecryptableFailed = "undecryptable"
+	// UndecryptableUnavailable: the sender sent no ciphertext for this device.
+	UndecryptableUnavailable = "unavailable"
+)
+
 // The events below are what the whatsmeow adapter hands the Manager, already
 // stripped to the fields it uses: the Manager never sees a whatsmeow event, so
 // its tests deliver these directly.
@@ -112,6 +121,19 @@ type streamReplacedEvent struct{}
 // connectedEvent: the connection (re)opened.
 type connectedEvent struct{}
 
+// offlineCompletedEvent: the server finished delivering the events queued while
+// the device was offline; Count is how many it sent. Queued messages arrive as
+// ordinary liveEvents before it.
+type offlineCompletedEvent struct{ Count int }
+
+// undecryptableEvent: a message of Chat reached this device but cannot be read:
+// either its ciphertext does not decrypt (Unavailable false), or the sender sent
+// none for this device (Unavailable true). The message is lost to the buffer.
+type undecryptableEvent struct {
+	Chat        string
+	Unavailable bool
+}
+
 // clientOutdatedEvent: WhatsApp refuses this client version.
 type clientOutdatedEvent struct{}
 
@@ -146,6 +168,10 @@ func translate(evt any) []any {
 		return []any{streamReplacedEvent{}}
 	case *events.Connected:
 		return []any{connectedEvent{}}
+	case *events.OfflineSyncCompleted:
+		return []any{offlineCompletedEvent{Count: e.Count}}
+	case *events.UndecryptableMessage:
+		return []any{undecryptableEvent{Chat: e.Info.Chat.String(), Unavailable: e.IsUnavailable}}
 	case *events.ClientOutdated:
 		return []any{clientOutdatedEvent{}}
 	default:
