@@ -42,24 +42,29 @@ func TestMeteredClient_ReportsEveryUpstreamRequest(t *testing.T) {
 	var log requestLog
 
 	ctx := context.Background()
-	fake := &watest.Client{SendID: "id-1"}
+	group := types.NewJID("120363000000000009", types.GroupServer)
+	fake := &watest.Client{SendID: "id-1", GroupInfos: map[types.JID]*types.GroupInfo{group: {JID: group}}}
 	c := meter(fake, log.report)
 
 	require.NoError(t, c.Connect(ctx))
-	_, _, err := c.SendText(ctx, types.NewJID("15555550100", types.DefaultUserServer), "x")
+	_, _, err := c.SendText(ctx, types.NewJID("15555550100", types.DefaultUserServer), "x", nil)
 	require.NoError(t, err)
 	require.NoError(t, c.RequestHistory(ctx, &types.MessageInfo{}, 1))
 	require.NoError(t, c.RequestRecentChats(ctx, 1))
 	_, err = c.JoinedGroups(ctx)
 	require.NoError(t, err)
+	_, err = c.GroupInfo(ctx, group)
+	require.NoError(t, err)
 	require.NoError(t, c.Logout(ctx))
 
 	_, err = c.Contacts(ctx)
 	require.NoError(t, err)
+	_, err = c.PhoneForLID(ctx, types.JID{})
+	require.NoError(t, err)
 	c.Disconnect()
 
 	assert.Equal(t, []string{
-		OpConnect + ":ok", OpSend + ":ok", OpHistory + ":ok", OpRecentChats + ":ok", OpGroups + ":ok", OpLogout + ":ok",
+		OpConnect + ":ok", OpSend + ":ok", OpHistory + ":ok", OpRecentChats + ":ok", OpGroups + ":ok", OpGroups + ":ok", OpLogout + ":ok",
 	}, log.got())
 }
 
@@ -81,7 +86,7 @@ func TestMeteredClient_ReportsFailures(t *testing.T) {
 	_, err := c.JoinedGroups(ctx)
 	require.ErrorIs(t, err, boom)
 
-	_, _, err = c.SendText(ctx, types.JID{}, "x")
+	_, _, err = c.SendText(ctx, types.JID{}, "x", nil)
 	require.ErrorIs(t, err, boom)
 
 	want := []string{OpConnect, OpLogout, OpHistory, OpRecentChats, OpGroups, OpSend}

@@ -784,6 +784,34 @@ func (p *Pool) Messages(userID, chatJID string, before Cursor, limit int) []Mess
 	return out
 }
 
+// Get returns message id of chatJID when the buffer holds it unexpired. It
+// never extends the chat's window.
+func (p *Pool) Get(userID, chatJID, id string) (Message, bool) {
+	if chatJID == "" || id == "" {
+		return Message{}, false
+	}
+
+	u := p.lock(userID, false)
+	if u == nil {
+		return Message{}, false
+	}
+	defer u.mu.Unlock()
+
+	p.purgeLazy(u, p.now())
+
+	t := u.threads[chatJID]
+	if t == nil {
+		return Message{}, false
+	}
+
+	i := t.find(id)
+	if i < 0 {
+		return Message{}, false
+	}
+
+	return t.msgs[i].msg, true
+}
+
 // Chats returns up to limit unexpired chat summaries, most recent
 // LastMessageAt first. A non-positive limit returns nil.
 func (p *Pool) Chats(userID string, limit int) []Chat {

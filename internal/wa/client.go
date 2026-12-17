@@ -17,6 +17,10 @@ import (
 	"github.com/samber/whatsapp-mcp/internal/wa/securestore"
 )
 
+// EditWindow is how long after sending WhatsApp lets the user edit a message
+// (whatsmeow's constant, 20 minutes).
+const EditWindow = whatsmeow.EditWindow
+
 // whatsmeowModule names whatsmeow's lines in the logs.
 const whatsmeowModule = "whatsmeow"
 
@@ -32,7 +36,17 @@ type client interface {
 	Connect(ctx context.Context) error
 	Disconnect()
 	Logout(ctx context.Context) error
-	SendText(ctx context.Context, to types.JID, text string) (id string, at time.Time, err error)
+	// SendText sends text; ci, when not nil, is the quote and mention context
+	// of the message (see textMessage).
+	SendText(ctx context.Context, to types.JID, text string, ci *waE2E.ContextInfo) (id string, at time.Time, err error)
+	// Revoke deletes message id of chat for everyone. The revoke is always built
+	// for the user's own message: the seam takes no sender, so a delete as group
+	// admin cannot be asked.
+	Revoke(ctx context.Context, chat types.JID, id string) (revokeID string, at time.Time, err error)
+	// Edit replaces the text of the user's own message id of chat.
+	Edit(ctx context.Context, chat types.JID, id, text string) (editID string, at time.Time, err error)
+	// OwnJID is the user's own account id, the zero JID when unknown.
+	OwnJID() types.JID
 	// RequestHistory asks the phone for count messages before anchor, in
 	// anchor's chat; the answer arrives later as a history event.
 	RequestHistory(ctx context.Context, anchor *types.MessageInfo, count int) error
@@ -45,6 +59,12 @@ type client interface {
 	// when it has none.
 	Contact(ctx context.Context, jid types.JID) (types.ContactInfo, error)
 	JoinedGroups(ctx context.Context) ([]*types.GroupInfo, error)
+	// GroupInfo asks WhatsApp's servers for one group's info, members
+	// included: one request.
+	GroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
+	// PhoneForLID reads the session store's LID map: the phone-number JID of
+	// a hidden id, or the zero JID when the map has none. It sends nothing.
+	PhoneForLID(ctx context.Context, lid types.JID) (types.JID, error)
 	AddEventHandler(h func(any)) uint32
 }
 
@@ -95,10 +115,43 @@ func (w whatsmeowClient) Connect(ctx context.Context) error { return w.cli.Conne
 func (w whatsmeowClient) Disconnect()                       { w.cli.Disconnect() }
 func (w whatsmeowClient) Logout(ctx context.Context) error  { return w.cli.Logout(ctx) }
 
-func (w whatsmeowClient) SendText(ctx context.Context, to types.JID, text string) (string, time.Time, error) {
+// OwnJID is the paired account's id; the zero JID before pairing ends.
+func (w whatsmeowClient) OwnJID() types.JID { return w.cli.Store.GetJID() }
+
+func (w whatsmeowClient) SendText(ctx context.Context, to types.JID, text string, ci *waE2E.ContextInfo) (string, time.Time, error) {
+	return w.send(ctx, to, textMessage(text, ci))
+}
+
+// Revoke sends the revoke built by buildRevoke.
+func (w whatsmeowClient) Revoke(ctx context.Context, chat types.JID, id string) (string, time.Time, error) {
+	return w.send(ctx, chat, buildRevoke(w.cli, chat, id))
+}
+
+// Edit sends the edit built by buildEdit.
+func (w whatsmeowClient) Edit(ctx context.Context, chat types.JID, id, text string) (string, time.Time, error) {
+	return w.send(ctx, chat, buildEdit(w.cli, chat, id, text))
+}
+
+// buildRevoke is the revoke of the user's own message id. The empty sender is
+// what makes whatsmeow key the revoke as the user's own (FromMe, no
+// participant): a revoke keyed to another sender is an admin delete in a
+// group, which this server never asks for.
+func buildRevoke(cli *whatsmeow.Client, chat types.JID, id string) *waE2E.Message {
+	return cli.BuildRevoke(chat, types.EmptyJID, id)
+}
+
+// buildEdit is the edit of the user's own message id to a plain text. WhatsApp
+// keeps the original message's quote and mentions.
+func buildEdit(cli *whatsmeow.Client, chat types.JID, id, text string) *waE2E.Message {
+	return cli.BuildEdit(chat, id, &waE2E.Message{Conversation: new(text)})
+}
+
+// send sends msg to chat and maps a missing acknowledgement to
+// ErrSendUnconfirmed.
+func (w whatsmeowClient) send(ctx context.Context, to types.JID, msg *waE2E.Message) (string, time.Time, error) {
 	// SendMessage sends the message node only: whatsmeow sets no presence and
 	// sends no receipt on this path.
-	resp, err := w.cli.SendMessage(ctx, to, &waE2E.Message{Conversation: new(text)})
+	resp, err := w.cli.SendMessage(ctx, to, msg)
 	if errors.Is(err, whatsmeow.ErrMessageTimedOut) {
 		// The node left, but the server's acknowledgement did not arrive.
 		return "", time.Time{}, ErrSendUnconfirmed
@@ -167,4 +220,12 @@ func whatsmeowClients(kr *crypto.Keyring, log *slog.Logger) func(*wastore.Device
 
 		return whatsmeowClient{cli: cli}, nil
 	}
+}
+
+func (w whatsmeowClient) GroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error) {
+	return w.cli.GetGroupInfo(ctx, jid)
+}
+
+func (w whatsmeowClient) PhoneForLID(ctx context.Context, lid types.JID) (types.JID, error) {
+	return w.cli.Store.LIDs.GetPNForLID(ctx, lid)
 }

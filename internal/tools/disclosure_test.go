@@ -18,6 +18,12 @@ var publicTexts = []string{
 	"../../site/src/pages/index.astro",
 }
 
+// groupMembersPhrase is the sentence every full-list public text carries since
+// list_group_members returns third parties' names and numbers: they are read
+// when asked, the server keeps no member list, and the client library stores
+// id-to-number mappings.
+const groupMembersPhrase = "group member lists (names and phone numbers) are read from whatsapp when asked; the server keeps no member list, but the whatsapp client library stores the id-to-number mappings of members with its other contact data"
+
 // disclosurePhrases must appear in every public text, compared in lower case with
 // whitespace runs collapsed so line wrapping does not matter.
 var disclosurePhrases = []string{
@@ -28,6 +34,7 @@ var disclosurePhrases = []string{
 	"last message",
 	"received, sent or fetched",
 	"until unlink",
+	groupMembersPhrase,
 }
 
 // warningDisclosurePhrases is the shorter list the pairing warning page must

@@ -28,13 +28,17 @@ const (
 	// others to arrive while it runs.
 	writeHold = 30 * time.Millisecond
 	// registeredToolCount is the number of tools the catalog registers; the
-	// name of TestRegistryHas7Tools carries it, and tool tasks raise both.
-	registeredToolCount = 7
+	// name of TestRegistryHas10Tools carries it, and tool tasks raise both.
+	registeredToolCount = 10
+	// readOnlyToolCount is the catalog without the three write tools
+	// (send_messages, revoke_messages, edit_messages); the name of
+	// TestRegistryHas7ToolsReadOnly carries it.
+	readOnlyToolCount = 7
 )
 
-// TestRegistryHas7Tools pins the catalog size and names, so adding or dropping
+// TestRegistryHas10Tools pins the catalog size and names, so adding or dropping
 // a tool is a deliberate edit of this test.
-func TestRegistryHas7Tools(t *testing.T) {
+func TestRegistryHas10Tools(t *testing.T) {
 	t.Parallel()
 
 	specs := NewServer(offlineDeps()).Specs()
@@ -47,14 +51,14 @@ func TestRegistryHas7Tools(t *testing.T) {
 		names = append(names, s.Name)
 	}
 
-	want := []string{toolListChats, toolReadChat, toolListContacts, toolListGroups, toolConnectionStatus, toolUnlink, toolSendMessages}
+	want := []string{toolListChats, toolReadChat, toolListContacts, toolListGroups, toolListGroupMembers, toolConnectionStatus, toolUnlink, toolSendMessages, toolRevokeMessages, toolEditMessages}
 	if slices.Sort(names); !slices.Equal(names, slices.Sorted(slices.Values(want))) {
 		t.Fatalf("catalog tools = %v, want %v", names, want)
 	}
 }
 
 // destroyPrefixes are the tool name prefixes that must be Destroy (spec §8).
-var destroyPrefixes = []string{"remove_", "cancel_", "delete_", "unlink"}
+var destroyPrefixes = []string{"remove_", "cancel_", "delete_", "unlink", "revoke_", "edit_"}
 
 // accessByPrefix pins every tool name prefix to its access level, so a new
 // tool cannot be mislabeled (a list_ tool marked Write, an add_ tool marked
@@ -62,7 +66,7 @@ var destroyPrefixes = []string{"remove_", "cancel_", "delete_", "unlink"}
 var accessByPrefix = map[string]Access{
 	"search_": Read, "get_": Read, "list_": Read, "read_": Read, "connection_": Read,
 	"add_": Write, "create_": Write, "update_": Write, "send_": Write,
-	"remove_": Destroy, "cancel_": Destroy, "delete_": Destroy, "unlink": Destroy,
+	"remove_": Destroy, "cancel_": Destroy, "delete_": Destroy, "unlink": Destroy, "revoke_": Destroy, "edit_": Destroy,
 }
 
 // testServer is a server with the test tools registered.

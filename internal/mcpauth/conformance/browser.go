@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -38,9 +39,13 @@ var (
 // the server sets, Secure ones included (the test server is plain http on a
 // loopback address), and follows a redirect only when asked.
 type Browser struct {
-	t       *testing.T
-	origin  *url.URL
-	client  *http.Client
+	t      *testing.T
+	origin *url.URL
+	client *http.Client
+	// mu guards cookies: a case may drive one Browser from several goroutines
+	// (concurrent submissions of one flow), and the race detector caught
+	// those writes.
+	mu      sync.Mutex
 	cookies map[string]string
 }
 
@@ -151,13 +156,8 @@ func (b *Browser) do(method, target string, form url.Values) Answer {
 	// The Cookie header is written by hand, not with AddCookie: scanners
 	// report any http.Cookie literal without HttpOnly and Secure, attributes
 	// a request cookie never carries.
-	if len(b.cookies) > 0 {
-		pairs := make([]string, 0, len(b.cookies))
-		for name, value := range b.cookies {
-			pairs = append(pairs, name+"="+value)
-		}
-
-		req.Header.Set("Cookie", strings.Join(pairs, "; "))
+	if header := b.cookieHeader(); header != "" {
+		req.Header.Set("Cookie", header)
 	}
 
 	resp, err := b.client.Do(req)
@@ -182,8 +182,25 @@ func (b *Browser) do(method, target string, form url.Values) Answer {
 	return Answer{Status: resp.StatusCode, Header: resp.Header, Body: string(raw), location: loc}
 }
 
+// cookieHeader returns the Cookie header value for the cookies kept so far,
+// empty when there are none.
+func (b *Browser) cookieHeader() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	pairs := make([]string, 0, len(b.cookies))
+	for name, value := range b.cookies {
+		pairs = append(pairs, name+"="+value)
+	}
+
+	return strings.Join(pairs, "; ")
+}
+
 // keep stores the cookies an answer set and forgets the ones it expired.
 func (b *Browser) keep(cookies []*http.Cookie) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	for _, c := range cookies {
 		if c.MaxAge < 0 || c.Value == "" {
 			delete(b.cookies, c.Name)

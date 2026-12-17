@@ -81,9 +81,27 @@ func TestInstructions_Disclosure(t *testing.T) {
 func TestInstructions_NameTheTools(t *testing.T) {
 	t.Parallel()
 
-	for _, tool := range []string{toolListChats, toolReadChat, toolConnectionStatus, toolUnlink} {
+	for _, tool := range []string{toolListChats, toolReadChat, toolListGroupMembers, toolConnectionStatus, toolUnlink, toolRevokeMessages, toolEditMessages} {
 		if !strings.Contains(serverInstructions, tool) {
 			t.Errorf("instructions do not name %s", tool)
+		}
+	}
+}
+
+// TestInstructions_RevokeAndEditNeedConfirmation keeps the one rule the
+// instructions give about the two tools that change the user's own messages.
+func TestInstructions_RevokeAndEditNeedConfirmation(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []string{"only the user's own messages", "no undo", "only after the user confirms which message"} {
+		if !strings.Contains(serverInstructions, want) {
+			t.Errorf("instructions lack %q", want)
+		}
+	}
+
+	for _, ro := range []string{instructionsReadOnly, instructionsMaybeReadOnly} {
+		if !strings.Contains(ro, "edit") || !strings.Contains(ro, "delete") {
+			t.Errorf("read-only sentence %q does not cover editing and deleting", ro)
 		}
 	}
 }

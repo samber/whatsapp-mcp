@@ -371,3 +371,20 @@ func TestMetrics_RuntimeNilSafe(t *testing.T) {
 	m.SetAnchorsStored(1)
 	m.WatchRuntime(Sources{})
 }
+
+// TestMetrics_RevokeAndEditAreFixedOps: the two ops keep their own series, and
+// an op outside the set still collapses to other.
+func TestMetrics_RevokeAndEditAreFixedOps(t *testing.T) {
+	t.Parallel()
+
+	m := NewMetrics(prometheus.NewRegistry())
+	m.UpstreamRequest("revoke", "ok")
+	m.UpstreamRequest("edit", "error")
+	m.UpstreamRequest("react", "ok")
+
+	for op, result := range map[string]string{"revoke": "ok", "edit": "error", labelOther: "ok"} {
+		if got := testutil.ToFloat64(m.upstreamRequests.WithLabelValues(op, result)); got != 1 {
+			t.Errorf("%s %s = %v, want 1", op, result, got)
+		}
+	}
+}

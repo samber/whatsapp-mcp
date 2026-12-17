@@ -446,15 +446,15 @@ func (notFoundAccounts) AccountJID(context.Context, string) (string, error) {
 	return "", store.ErrNotFound
 }
 
-func TestRegistryHas6ToolsReadOnly(t *testing.T) {
+func TestRegistryHas7ToolsReadOnly(t *testing.T) {
 	t.Parallel()
 
 	d := offlineDeps()
 	d.ReadOnly = true
 
 	specs := NewServer(d).Specs()
-	if len(specs) != registeredToolCount-1 || slices.ContainsFunc(specs, func(s Spec) bool { return s.Name == toolSendMessages }) {
-		t.Fatalf("read-only catalog = %d tools, want %d without send_messages", len(specs), registeredToolCount-1)
+	if len(specs) != readOnlyToolCount || slices.ContainsFunc(specs, func(s Spec) bool { return slices.Contains(writeTools, s.Name) }) {
+		t.Fatalf("read-only catalog = %d tools, want %d without the write tools", len(specs), readOnlyToolCount)
 	}
 }
 
@@ -468,8 +468,9 @@ func TestRegistryReadOnlyAllowlist(t *testing.T) {
 		t.Errorf("allowlisted user sees %d tools, want %d", n, registeredToolCount+1)
 	}
 
-	if n := len(toolNames(t, h.session)); n != registeredToolCount {
-		t.Errorf("other user sees %d tools, want %d", n, registeredToolCount)
+	// Not allowlisted: every tool but the write ones, plus the echo tool.
+	if n, want := len(toolNames(t, h.session)), readOnlyToolCount+1; n != want {
+		t.Errorf("other user sees %d tools, want %d", n, want)
 	}
 }
 

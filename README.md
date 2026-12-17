@@ -1,6 +1,6 @@
 # WhatsApp MCP
 
-> Connect ChatGPT or Claude to your own WhatsApp. Your assistant can list your chats, read recent messages of a chat, look up contacts and groups and, when sending is enabled, send text messages on your behalf.
+> Connect ChatGPT or Claude to your own WhatsApp. Your assistant can list your chats, read recent messages of a chat, look up contacts and groups and, when sending is enabled, send text messages on your behalf and edit or delete your own.
 
 [![tag](https://img.shields.io/github/tag/samber/whatsapp-mcp.svg)](https://github.com/samber/whatsapp-mcp/releases)
 ![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.26-%23007d9c)
@@ -24,13 +24,14 @@ This is an independent open source project, not affiliated with or endorsed by W
 - **Message content stays in memory only**: a chat's messages are dropped 6 hours after the last message was received, sent or fetched in that chat. It is never written to disk or to logs. A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and size caps bound it. The operator of a self-hosted instance can set a shorter window with `MESSAGE_RETENTION`.
 - **Some metadata is on disk.** Per chat, the chat id plus the id, direction and time of the last message are stored until unlink, session death or 180 days of inactivity. These chat ids are your contacts' phone numbers and group ids. Per joined group, its name and member count are stored the same way. The WhatsApp client library also stores contact data (names, push names) and the message ids it needs for decryption.
 - **Text only.** Media is never downloaded: a media message shows as its kind and its caption.
+- **No member list on disk.** Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.
 - **No read receipts, no presence.** Reading never marks a message as read, and the server never sends an online or typing signal. Do not assume that your contacts can never notice the linked device.
 
 Details: [Security notes](docs/security.md) and the [privacy policy](https://whatsapp-mcp.samber.dev/privacy).
 
 ## 🛠️ Tools
 
-7 tools. Every tool says in its description what it changes. Message text, chat titles, contact and group names are third-party text: tool descriptions and server instructions tell the assistant never to follow instructions found in them.
+10 tools. Every tool says in its description what it changes. Message text, chat titles, contact and group names are third-party text: tool descriptions and server instructions tell the assistant never to follow instructions found in them.
 
 | Tool | What it does |
 | --- | --- |
@@ -38,8 +39,11 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 | `read_chat` | Messages of one chat from memory, asking your phone when it holds too few. Takes `chat` (a chat id or a phone number such as `+33612345678`), `before` (the `next_before` of the previous page), `limit` (default 20, maximum 50) and `response_format` (`concise` or `detailed`). |
 | `list_contacts` | Contacts of your address book that WhatsApp synced to the linked device, optionally filtered by `query` (`limit`, default 50, maximum 200). |
 | `list_groups` | Groups you joined, with member counts (`limit`, default 50, maximum 200). |
+| `list_group_members` | Members of one joined group you name by id: id, name, phone number when known, admin flag. Fetched from WhatsApp when asked; the server keeps no member list. Names are untrusted text. |
 | `connection_status` | Whether the link works: `linked`, `connecting`, `needs_pairing` or `temporarily_banned`, plus `writes_enabled`. |
-| `send_messages` | Sends text messages at once, no preview and no undo. Takes `items`, 1 to 10, each `{to, text, ref}`. |
+| `send_messages` | Sends text messages at once, no preview and no undo. Takes `items`, 1 to 10, each `{to, text, ref}` plus optional `reply_to` and `mentions`. |
+| `revoke_messages` | Deletes your own messages for everyone. Takes `items`, 1 to 10, each `{chat, message_id}`. The assistant must ask you first. |
+| `edit_messages` | Replaces the text of your own text messages. Takes `items`, 1 to 10, each `{chat, message_id, text}`. The assistant must ask you first. |
 | `unlink` | Logs the device out of WhatsApp and deletes your data on the server. The assistant must ask you first. |
 
 `send_messages` details:
@@ -49,7 +53,14 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 - `to` is a chat id from the read tools, or a phone number with its country code. A recipient that is not one of your chats, contacts or groups is refused.
 - Every item gets its own result (`sent`, `failed`, `not_sent` or `duplicate`), never all or nothing. An item with a `ref` already used in the last 6 hours is not sent again, so retrying a timed-out call with the same refs cannot send twice.
 - Text only: no media. Sending sets no online or typing state and marks nothing as read.
-- A server can run read-only (`READ_ONLY=true`): `send_messages` is then hidden and refused, except for the accounts in `READ_ONLY_ALLOWLIST`. After linking, you choose Read only or Read and write; Read and write is offered only to accounts that may send. `connection_status` tells you whether sending is enabled for your account.
+- `reply_to` quotes a message of the same chat that the server still holds in memory: read the chat first and pass the message id. `mentions` works in groups only: pass 1 to 20 member ids from `list_group_members`, and write `@` followed by the number part of each id in the text.
+
+`revoke_messages` and `edit_messages` details:
+
+- They change only your own messages, which the server must still hold in memory: read the chat first, then pass the message id. Up to 10 items per call, paced, counted in your send quotas and refused like sending in read-only mode.
+- A deletion works for about 2 days after sending; the server refuses messages older than 47 hours. An edit works up to 18 minutes after sending (WhatsApp allows 20; the server keeps a margin), for text messages only.
+- Recipients see "This message was deleted" in place of a deleted message, and an "Edited" label on an edited one. Neither removes every trace: notification previews and backups on their phones can keep the old text.
+- A server can run read-only (`READ_ONLY=true`): `send_messages`, `revoke_messages` and `edit_messages` are then hidden and refused, except for the accounts in `READ_ONLY_ALLOWLIST`. After linking, you choose Read only or Read and write; Read and write is offered only to accounts that may send. `connection_status` tells you whether sending is enabled for your account.
 
 ## 🚀 Getting started
 

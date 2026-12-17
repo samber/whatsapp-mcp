@@ -74,7 +74,10 @@ export const TOOLS: readonly Tool[] = [
   { name: 'read_chat', summary: 'Read the messages of one chat, and page back to older ones. Reading does not mark anything as read.', group: 'chats' },
   { name: 'list_contacts', summary: 'Find a contact by name or phone number in the address book WhatsApp synced to the linked device.', group: 'directory' },
   { name: 'list_groups', summary: 'List the groups you joined, with their member counts.', group: 'directory' },
-  { name: 'send_messages', summary: 'Send text messages, up to 10 per call, to your chats, contacts and groups. No preview, no undo. Not available yet on the hosted service.', group: 'send' },
+  { name: 'list_group_members', summary: 'List the members of one group: name, phone number when known, admin or not. Read from WhatsApp when asked; the server keeps no member list.', group: 'directory' },
+  { name: 'send_messages', summary: 'Send text messages, up to 10 per call, to your chats, contacts and groups, optionally as a reply or with @mentions in a group. No preview, no undo. Not available yet on the hosted service.', group: 'send' },
+  { name: 'revoke_messages', summary: 'Delete your own messages for everyone, up to 10 per call. Recipients see "This message was deleted". Not available yet on the hosted service.', group: 'send' },
+  { name: 'edit_messages', summary: 'Replace the text of your own messages up to 18 minutes after sending. Recipients see an "Edited" label. Not available yet on the hosted service.', group: 'send' },
   { name: 'connection_status', summary: 'Check that the link to your WhatsApp works, and whether sending is enabled for your account.', group: 'account' },
   { name: 'unlink', summary: 'Log the device out of WhatsApp and delete your data on the server.', group: 'account' },
 ];
@@ -93,7 +96,7 @@ export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; descriptio
   {
     group: 'send',
     title: 'Send',
-    description: 'Send text messages one recipient at a time, paced and capped. Sending is not available yet on the hosted service, which runs read-only.',
+    description: 'Send, delete or edit text messages one recipient at a time, paced and capped. Writing is not available yet on the hosted service, which runs read-only.',
   },
   {
     group: 'account',
@@ -111,6 +114,7 @@ export const STORED: readonly string[] = [
   'Your WhatsApp session: some secrets encrypted, device keys, contacts and phone numbers in clear',
   'Per chat: its id, plus the id, direction and time of its last message',
   'Per joined group: its name and member count',
+  'Group members: the server keeps no list, but the WhatsApp client library stores their id-to-number mappings with its other contact data',
   'Which assistant apps connected, such as Claude or ChatGPT',
 ];
 

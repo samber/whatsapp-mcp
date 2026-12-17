@@ -34,12 +34,12 @@
   - `manager.go`: one live client per user, lazy connect, idle disconnect (30 min), cap 200 live sessions, session death handling, unlink.
   - `client.go`: builds every client through encrypting wrapper; keeps `EnableDecryptedEventBuffer` and `UseRetryMessageStore` off.
   - `anchors.go`: dirty anchors in RAM, one batched write at most every 3 minutes (`anchorFlushInterval`).
-  - `recipient.go`: phone number and JID parsing. `logadapter.go`: whatsmeow logs to slog, text hidden above debug.
+  - `recipient.go`: phone number and JID parsing. `groupmembers.go`: `GroupMembers` (one `GetGroupInfo` request, numbers from participant or LID map, nothing stored; `GroupMember` prints `[redacted]`). `logadapter.go`: whatsmeow logs to slog, text hidden above debug.
   - `securestore/`: wrapper sealing six whatsmeow blob columns. `watest/`: fake client for tests.
   - `noreceipts_test.go`: AST gate (Conventions).
 - `internal/waauth`: pairing upstream behind `mcpauth`: warning page, then QR or phone-number code, permission page (`permission.go`: Read only, or Read and write when `CanWrite` allows, plus the waitlist form), sign-in keyed by paired account JID. The claim saves the chosen scopes. Pairing slot lives 10 minutes (`slotTTL`). Routes under `/oauth/whatsapp/`.
   - Refusals tied to a known slot (expired, busy, too many starts, start failed) show a button to `Pending.AuthorizeURL()`, which replays the client's authorize request. Pages for an unknown browser or step offer no button (`withRetry`).
-- `internal/tools`: MCP server and 7 tools. Every tool needs the user's `read` scope, or `write` when it writes; only `connection_status` and `unlink` are `Unscoped`. A user with no scope is refused (`scopeGate`). Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `status.go` (`connection_status`, `unlink`), `send.go`; `writeaccess.go` decides per account whether `send_messages` is listed and allowed.
+- `internal/tools`: MCP server and 10 tools. Every tool needs the user's `read` scope, or `write` when it writes; only `connection_status` and `unlink` are `Unscoped`. A user with no scope is refused (`scopeGate`). Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `groupmembers.go` (`list_group_members`), `status.go` (`connection_status`, `unlink`), `send.go` (`send_messages`, plus `sendBatch`, the runner every write tool shares), `revoke.go` (`revoke_messages`, `edit_messages`); `writeaccess.go` decides per account whether the write tools (`writeTools`) are listed and allowed.
 - `internal/web`: HTTP mux: `/mcp` on every method (bearer challenge), OAuth routes, `GET /` redirect to `--site-url`, `GET /.well-known/openai-apps-challenge` only with `--openai-apps-challenge`, metrics basic auth. Renders no page.
 - `plugin/claude/`: Claude directory plugin bundle: `.claude-plugin/plugin.json`, `.mcp.json`, `README.md`.
   - MCP server only; no `LICENSE` or icon file of its own (`"license": "MIT"` in `plugin.json`).
@@ -63,7 +63,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 
 - Touching `site/`: run its gates from `site/` (`npm ci`, `npm run check`, `npm run build`, `npm test`, `npm run verify`).
 - Touching `plugin/claude/`: also run `claude plugin validate ./plugin/claude`.
-- Change tool count in one test only (`TestRegistryHas7Tools`, renamed with count; `TestRegistryHas6ToolsReadOnly` for read-only mode). Keep README, plugin, site lists in sync: `site/scripts/check-dist.mjs` compares site list with `tool...` constants.
+- Change tool count in one test only (`TestRegistryHas10Tools`, renamed with count; `TestRegistryHas7ToolsReadOnly` for read-only mode, count without the three write tools). Keep README, plugin, site lists in sync: `site/scripts/check-dist.mjs` compares site list with `tool...` constants.
 - Never edit `.golangci.yml` without asking. `goconst` counts literals across files (`min-occurrences: 4`); `gocyclo` fails at 13.
 
 ### Testing lessons
@@ -104,7 +104,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - **Retention buffer**: `internal/msgbuf`. Chat's messages expire together `MESSAGE_RETENTION` after chat's last add (received, sent or fetched). Reads do not extend it.
 - **Session death**: logout from phone or permanent ban. Deletes user's rows and device, revokes OAuth grant; tools answer "pair again". **Temporary ban** keeps session.
 - **Unlink**: `unlink` tool. Logs device out, deletes user's rows, anchors, buffer.
-- **Read-only mode**: `READ_ONLY=true`. `send_messages` unregistered, or listed per account when **`READ_ONLY_ALLOWLIST`** names its number. `connection_status` returns `writes_enabled`.
+- **Read-only mode**: `READ_ONLY=true`. Write tools (`send_messages`, `revoke_messages`, `edit_messages`) unregistered, or listed per account when **`READ_ONLY_ALLOWLIST`** names its number. `connection_status` returns `writes_enabled`.
 - **`ref`**: client-chosen idempotency key of send item; repeat within 6 hours returns `duplicate`, never sends twice.
 - **Upstream**: app's sign-in behind `mcpauth` (`Start`, `Finish`); here `internal/waauth`.
 - **OAuth jargon** (CIMD, DCR, `private_key_jwt`, PKCE, RFC 9207 `iss`, RFC 8707 `resource`, RFC 9728): described in `internal/mcpauth/README.md`. Scope `whatsapp`, refresh tokens 180 days.
@@ -124,6 +124,8 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - State per chat, chat id plus id, direction, time of last message stored on disk until unlink, session death, or 180 days inactivity.
 - State per joined group, name plus member count stored on disk the same way (table `group_names`, refreshed while the user lists chats). Never claim chat rows hold no names without that exception.
 - State whatsmeow also stores contact data and message ids it needs for decryption.
+- State "Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data." in every full-list text (`groupMembersPhrase`, `TestPublicTextsDisclosure`; plugin README too, not its description).
+- State recipients see "This message was deleted" or an "Edited" label after revoke or edit; never promise a message disappears without trace (previews, backups).
 - Encryption: "Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear." Never claim session, database, or file is encrypted.
 - State server never marks messages as read, never sends online or typing signal. Never promise senders see nothing or contacts never notice the linked device.
 - Pairing warning page (`internal/waauth/templates/whatsapp_warning.html`) is a short summary: it needs only linked device, unofficial, ban risk, "We never store your conversations." and "Metadata are removed at the end of the WhatsApp session, or 180 days without use." (`warningDisclosurePhrases`). Every other public text keeps the full list.
@@ -167,7 +169,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 ### Read-only mode
 
 - `READ_ONLY` (`--read-only`): only `true` or `false`, empty is false, read at startup.
-- `READ_ONLY=true` with empty allowlist: `send_messages` not registered. Server instructions say sending disabled. `unlink` stays.
+- `READ_ONLY=true` with empty allowlist: the three write tools not registered. Server instructions say sending disabled. `unlink` stays.
 - `READ_ONLY_ALLOWLIST`: comma-separated E.164 numbers, at most 100, ignored when `READ_ONLY=false`.
   - Matched on paired account's JID, never typed input; `tools/list` filtered per account.
   - Handler refusal (`msgWritesDisabled`) is real gate; hiding is convenience.
@@ -199,15 +201,22 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - Errors specific and actionable, with correctly formatted example input.
 - Never expose generic `batch_operations` tool mixing operation types.
 
-### The 7 tools
+### The 10 tools
 
-- Reads (`readOnlyHint: true`): `list_chats`, `read_chat`, `list_contacts`, `list_groups`, `connection_status`.
-- `send_messages` (Write): text only. `unlink` (Destroy): no arguments, acts at once, skips write lock to stop running send batch.
+- Reads (`readOnlyHint: true`): `list_chats`, `read_chat`, `list_contacts`, `list_groups`, `list_group_members`, `connection_status`.
+- `send_messages` (Write): text only, optional `reply_to` and `mentions`.
+- `revoke_messages` (Destroy): delete own messages for everyone. `edit_messages` (Destroy hints): replace text of own text messages.
+  - Items `{chat, message_id[, text]}`; message must be held in buffer (`HeldMessage`), `from_me`, young enough.
+  - Age limits: `revokeWindow` (47 h, unverified, check in `spike/`), `editMaxAge` (`wa.EditWindow` minus margin).
+  - Revoke never names a sender (`buildRevoke` passes the empty one): a foreign sender is an admin delete. `TestBuildRevoke_*` pins it.
+  - On success the buffer drops (revoke) or rewrites (edit) the message, window unchanged.
+- `unlink` (Destroy): no arguments, acts at once, skips write lock to stop running send batch.
 
 ### Sending
 
 - At most 10 items per call (`maxSendItems`), sent one by one, 2 s apart (`sendSpacing`) within and across calls.
 - One call ends within `sendBatchBudget` (40 s), under 60 s client timeout; items that do not fit return `not_sent` in `remaining`.
+- Revoke and edit follow the same rules (shared `sendBatch`): spacing and quotas count them with sends; statuses `revoked` and `edited` replace `sent`; no `ref`.
 - Statuses: `sent`, `failed`, `not_sent`, `duplicate`. Unconfirmed send = `failed` with unknown outcome: never resend without user.
 - Recipients must be known chat, contact or group, or E.164 number among them: unknown numbers are main ban trigger.
 - Per account: 60 sends per hour, 200 per day. Server-wide: `GLOBAL_SEND_PER_HOUR` (default 1000) and `GLOBAL_SEND_PER_DAY` (default 5000).

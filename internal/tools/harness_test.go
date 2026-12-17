@@ -81,10 +81,18 @@ type fakeSession struct {
 	readChat func(ctx context.Context, chat, before string, limit int) (wa.Page, error)
 	contacts func(ctx context.Context, query string, limit int) ([]wa.Contact, error)
 	groups   func(ctx context.Context, limit int) ([]wa.Group, error)
+	// groupMembers answers GroupMembers; nil answers like a phone that does not reply.
+	groupMembers func(ctx context.Context, group string) (wa.GroupMembers, error)
 	// resolve answers ResolveRecipient; nil resolves every recipient as is.
 	resolve func(ctx context.Context, r wa.Recipient) (types.JID, error)
 	// send answers Send; nil answers a fresh message id.
 	send func(ctx context.Context, to types.JID, text string) (wa.SendResult, error)
+	// revoke and edit answer Revoke and Edit; nil answers a fresh id. A call the
+	// fake accepts changes held like the live session changes its buffer.
+	revoke func(ctx context.Context, chat types.JID, id string) (wa.SendResult, error)
+	edit   func(ctx context.Context, chat types.JID, id, text string) (wa.SendResult, error)
+	// held is the buffer HeldMessage reads, keyed by heldKey.
+	held map[string]wa.Message
 
 	mu          sync.Mutex
 	calls       []string
@@ -92,14 +100,49 @@ type fakeSession struct {
 	chatLimits  []int
 	contactArgs []string
 	groupLimits []int
+	memberArgs  []string
 	contactLims []int
 	sends       []sentMessage
+	revokes     []changeCall
+	edits       []changeCall
+}
+
+// changeCall is one recorded Revoke or Edit call; text is empty for a revoke.
+type changeCall struct {
+	chat, id, text string
 }
 
 // sentMessage is one recorded Send call.
 type sentMessage struct {
 	to   string
 	text string
+	opts wa.SendOptions
+}
+
+// heldKey keys fakeSession.held.
+func heldKey(chat, id string) string { return chat + "|" + id }
+
+// hold puts m in the fake's buffer.
+func (f *fakeSession) hold(m wa.Message) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.held == nil {
+		f.held = map[string]wa.Message{}
+	}
+
+	f.held[heldKey(m.ChatJID, m.ID)] = m
+}
+
+func (f *fakeSession) HeldMessage(chat, id string) (wa.Message, bool) {
+	f.record("HeldMessage")
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	m, ok := f.held[heldKey(chat, id)]
+
+	return m, ok
 }
 
 func (f *fakeSession) record(name string) {
@@ -176,6 +219,20 @@ func (f *fakeSession) Groups(ctx context.Context, limit int) ([]wa.Group, error)
 	return f.groups(ctx, limit)
 }
 
+func (f *fakeSession) GroupMembers(ctx context.Context, group string) (wa.GroupMembers, error) {
+	f.record("GroupMembers")
+
+	f.mu.Lock()
+	f.memberArgs = append(f.memberArgs, group)
+	f.mu.Unlock()
+
+	if f.groupMembers == nil {
+		return wa.GroupMembers{}, wa.ErrPhoneUnavailable
+	}
+
+	return f.groupMembers(ctx, group)
+}
+
 func (f *fakeSession) ResolveRecipient(ctx context.Context, r wa.Recipient) (types.JID, error) {
 	f.record("ResolveRecipient")
 
@@ -186,11 +243,11 @@ func (f *fakeSession) ResolveRecipient(ctx context.Context, r wa.Recipient) (typ
 	return f.resolve(ctx, r)
 }
 
-func (f *fakeSession) Send(ctx context.Context, to types.JID, text string) (wa.SendResult, error) {
+func (f *fakeSession) Send(ctx context.Context, to types.JID, text string, opts wa.SendOptions) (wa.SendResult, error) {
 	f.record("Send")
 
 	f.mu.Lock()
-	f.sends = append(f.sends, sentMessage{to: to.String(), text: text})
+	f.sends = append(f.sends, sentMessage{to: to.String(), text: text, opts: opts})
 	n := len(f.sends)
 	f.mu.Unlock()
 
@@ -199,6 +256,72 @@ func (f *fakeSession) Send(ctx context.Context, to types.JID, text string) (wa.S
 	}
 
 	return f.send(ctx, to, text)
+}
+
+func (f *fakeSession) Revoke(ctx context.Context, chat types.JID, id string) (wa.SendResult, error) {
+	f.record("Revoke")
+
+	f.mu.Lock()
+	f.revokes = append(f.revokes, changeCall{chat: chat.String(), id: id})
+	n := len(f.revokes)
+	f.mu.Unlock()
+
+	res, err := wa.SendResult{MessageID: fmt.Sprintf("REV%d", n)}, error(nil)
+	if f.revoke != nil {
+		res, err = f.revoke(ctx, chat, id)
+	}
+
+	if err == nil {
+		f.mu.Lock()
+		delete(f.held, heldKey(chat.String(), id))
+		f.mu.Unlock()
+	}
+
+	return res, err
+}
+
+func (f *fakeSession) Edit(ctx context.Context, chat types.JID, id, text string) (wa.SendResult, error) {
+	f.record("Edit")
+
+	f.mu.Lock()
+	f.edits = append(f.edits, changeCall{chat: chat.String(), id: id, text: text})
+	n := len(f.edits)
+	f.mu.Unlock()
+
+	res, err := wa.SendResult{MessageID: fmt.Sprintf("EDT%d", n)}, error(nil)
+	if f.edit != nil {
+		res, err = f.edit(ctx, chat, id, text)
+	}
+
+	if err == nil {
+		f.mu.Lock()
+
+		key := heldKey(chat.String(), id)
+		if m, ok := f.held[key]; ok {
+			m.Text = text
+			f.held[key] = m
+		}
+
+		f.mu.Unlock()
+	}
+
+	return res, err
+}
+
+// revoked returns the recorded Revoke calls.
+func (f *fakeSession) revoked() []changeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.revokes)
+}
+
+// edited returns the recorded Edit calls.
+func (f *fakeSession) edited() []changeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.edits)
 }
 
 // sent returns the recorded Send calls.

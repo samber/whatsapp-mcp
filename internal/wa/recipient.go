@@ -97,6 +97,42 @@ func parseRecipientJID(s string) (Recipient, error) {
 	return Recipient{JID: types.NewJID(user, server)}, nil
 }
 
+// ErrInvalidUser means a mention id is not a person's id. Its text never
+// quotes the input.
+var ErrInvalidUser = errors.New("wa: invalid user id")
+
+// deviceSeparator splits a person's id from its device part in
+// "<user>:<device>@<server>".
+const deviceSeparator = ":"
+
+// ParseUserJID reads a person's id, "<digits>@s.whatsapp.net" or
+// "<digits>@lid". A device part ("<digits>:<device>@s.whatsapp.net", as
+// read_chat's sender_id can carry) is dropped: a mention names the person, not
+// one phone. A phone number, a group id or anything else is ErrInvalidUser.
+func ParseUserJID(raw string) (types.JID, error) {
+	s := strings.TrimSpace(raw)
+
+	user, server, ok := strings.Cut(s, "@")
+	if !ok {
+		return types.JID{}, ErrInvalidUser
+	}
+
+	if base, device, hasDevice := strings.Cut(user, deviceSeparator); hasDevice {
+		if !allDigits(device) {
+			return types.JID{}, ErrInvalidUser
+		}
+
+		s = base + "@" + server
+	}
+
+	r, err := parseRecipientJID(s)
+	if err != nil || r.JID.Server == types.GroupServer {
+		return types.JID{}, ErrInvalidUser
+	}
+
+	return r.JID, nil
+}
+
 // allDigits reports whether s is non-empty and only ASCII digits.
 func allDigits(s string) bool {
 	if s == "" {

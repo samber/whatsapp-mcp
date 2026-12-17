@@ -50,6 +50,10 @@ const CNIL_URL = 'https://www.cnil.fr/';
     disconnection, an unlink or the end of your session also empty it. Media is never downloaded: a media message is kept
     as its kind and its caption.
   </p>
+  <p>
+    Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data. They reach your
+    assistant like any other result, and so its provider.
+  </p>
 
   <h2>What is stored on disk</h2>
   <ul>

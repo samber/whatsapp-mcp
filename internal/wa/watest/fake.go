@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -20,11 +21,15 @@ const (
 	CallDisconnect         = "Disconnect"
 	CallLogout             = "Logout"
 	CallSendText           = "SendText"
+	CallRevoke             = "Revoke"
+	CallEdit               = "Edit"
 	CallRequestHistory     = "RequestHistory"
 	CallRequestRecentChats = "RequestRecentChats"
 	CallContacts           = "Contacts"
 	CallContact            = "Contact"
 	CallJoinedGroups       = "JoinedGroups"
+	CallGroupInfo          = "GroupInfo"
+	CallPhoneForLID        = "PhoneForLID"
 	CallAddEventHandler    = "AddEventHandler"
 )
 
@@ -34,6 +39,23 @@ var ErrNotConfigured = errors.New("watest: no answer configured")
 // SentText is one recorded SendText call.
 type SentText struct {
 	To   types.JID
+	Text string
+	// Context is the quote and mention context passed with the text; nil for a
+	// plain message, which the real client sends as a Conversation.
+	Context *waE2E.ContextInfo
+}
+
+// Revoked is one recorded Revoke call. The fake's Revoke takes no sender, like
+// the seam.
+type Revoked struct {
+	Chat types.JID
+	ID   string
+}
+
+// Edited is one recorded Edit call.
+type Edited struct {
+	Chat types.JID
+	ID   string
 	Text string
 }
 
@@ -54,6 +76,14 @@ type Client struct {
 	// BlockConnect makes Connect block until its context ends, like a dial
 	// into a network that drops every packet.
 	BlockConnect bool
+	// GroupInfoErr is returned by GroupInfo, PhoneForLIDErr by PhoneForLID.
+	GroupInfoErr, PhoneForLIDErr error
+	// GroupInfos maps a group JID to what GroupInfo returns for it; a JID with
+	// no entry answers GroupInfoErr, else an error as a group the user is not in.
+	GroupInfos map[types.JID]*types.GroupInfo
+	// LIDMap is what PhoneForLID returns per hidden id; a missing id answers
+	// the zero JID, as whatsmeow's store does.
+	LIDMap map[types.JID]types.JID
 	// ContactsMap and Groups are what Contacts and JoinedGroups return.
 	ContactsMap map[types.JID]types.ContactInfo
 	Groups      []*types.GroupInfo
@@ -67,6 +97,8 @@ type Client struct {
 	// OnLogout runs inside Logout, before it returns: a test checks there what
 	// was already done when the device was logged out.
 	OnLogout func()
+	// Own is the account id OwnJID returns.
+	Own types.JID
 	// SendID and SendAt are what a successful SendText returns. A non-nil
 	// SendErr is returned instead; with neither set, SendText returns
 	// ErrNotConfigured.
@@ -75,12 +107,24 @@ type Client struct {
 	SendErr error
 	// OnSend runs after a SendText call is recorded, outside the fake's lock.
 	OnSend func(ctx context.Context, to types.JID, text string)
+	// ChangeID and ChangeAt are what a successful Revoke or Edit returns; a
+	// non-nil RevokeErr or EditErr is returned instead. With no ChangeID the
+	// calls return ErrNotConfigured.
+	ChangeID  string
+	ChangeAt  time.Time
+	RevokeErr error
+	EditErr   error
+	// OnChange runs after a Revoke or Edit call is recorded, outside the fake's
+	// lock.
+	OnChange func()
 
 	mu       sync.Mutex
 	calls    []string
 	handlers []func(any)
 	history  []HistoryRequest
 	sent     []SentText
+	revoked  []Revoked
+	edited   []Edited
 }
 
 func (c *Client) record(name string) {
@@ -171,10 +215,10 @@ func (c *Client) Logout(context.Context) error {
 
 // SendText records the call and the text, runs OnSend, then answers SendID
 // and SendAt, or SendErr. The fake sends nothing.
-func (c *Client) SendText(ctx context.Context, to types.JID, text string) (string, time.Time, error) {
+func (c *Client) SendText(ctx context.Context, to types.JID, text string, ci *waE2E.ContextInfo) (string, time.Time, error) {
 	c.mu.Lock()
 	c.calls = append(c.calls, CallSendText)
-	c.sent = append(c.sent, SentText{To: to, Text: text})
+	c.sent = append(c.sent, SentText{To: to, Text: text, Context: ci})
 	id, at, err := c.SendID, c.SendAt, c.SendErr
 	onSend := c.OnSend
 	c.mu.Unlock()
@@ -192,6 +236,68 @@ func (c *Client) SendText(ctx context.Context, to types.JID, text string) (strin
 
 	return id, at, nil
 }
+
+// Revoke records the call, then answers ChangeID and ChangeAt, or RevokeErr.
+func (c *Client) Revoke(_ context.Context, chat types.JID, id string) (string, time.Time, error) {
+	c.mu.Lock()
+	c.calls = append(c.calls, CallRevoke)
+	c.revoked = append(c.revoked, Revoked{Chat: chat, ID: id})
+	rid, at, err := c.ChangeID, c.ChangeAt, c.RevokeErr
+	onChange := c.OnChange
+	c.mu.Unlock()
+
+	if onChange != nil {
+		onChange()
+	}
+
+	return changeAnswer(rid, at, err)
+}
+
+// Edit records the call, then answers ChangeID and ChangeAt, or EditErr.
+func (c *Client) Edit(_ context.Context, chat types.JID, id, text string) (string, time.Time, error) {
+	c.mu.Lock()
+	c.calls = append(c.calls, CallEdit)
+	c.edited = append(c.edited, Edited{Chat: chat, ID: id, Text: text})
+	eid, at, err := c.ChangeID, c.ChangeAt, c.EditErr
+	onChange := c.OnChange
+	c.mu.Unlock()
+
+	if onChange != nil {
+		onChange()
+	}
+
+	return changeAnswer(eid, at, err)
+}
+
+func changeAnswer(id string, at time.Time, err error) (string, time.Time, error) {
+	switch {
+	case err != nil:
+		return "", time.Time{}, err
+	case id == "":
+		return "", time.Time{}, ErrNotConfigured
+	}
+
+	return id, at, nil
+}
+
+// Revokes returns the recorded Revoke calls, in call order.
+func (c *Client) Revokes() []Revoked {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]Revoked(nil), c.revoked...)
+}
+
+// Edits returns the recorded Edit calls, in call order.
+func (c *Client) Edits() []Edited {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]Edited(nil), c.edited...)
+}
+
+// OwnJID returns Own.
+func (c *Client) OwnJID() types.JID { return c.Own }
 
 // Sent returns the recorded SendText calls, in call order.
 func (c *Client) Sent() []SentText {
@@ -261,6 +367,37 @@ func (c *Client) Contact(_ context.Context, jid types.JID) (types.ContactInfo, e
 func (c *Client) JoinedGroups(context.Context) ([]*types.GroupInfo, error) {
 	c.record(CallJoinedGroups)
 	return c.Groups, c.GroupsErr
+}
+
+// ErrGroupInfoNotConfigured is returned by GroupInfo for a group with no entry
+// in GroupInfos when the test set no GroupInfoErr.
+var ErrGroupInfoNotConfigured = errors.New("watest: no group info configured")
+
+// GroupInfo returns the GroupInfos entry of jid, or GroupInfoErr.
+func (c *Client) GroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
+	c.record(CallGroupInfo)
+
+	if c.GroupInfoErr != nil {
+		return nil, c.GroupInfoErr
+	}
+
+	info, ok := c.GroupInfos[jid]
+	if !ok {
+		return nil, ErrGroupInfoNotConfigured
+	}
+
+	return info, nil
+}
+
+// PhoneForLID returns the LIDMap entry of lid, or PhoneForLIDErr.
+func (c *Client) PhoneForLID(_ context.Context, lid types.JID) (types.JID, error) {
+	c.record(CallPhoneForLID)
+
+	if c.PhoneForLIDErr != nil {
+		return types.JID{}, c.PhoneForLIDErr
+	}
+
+	return c.LIDMap[lid], nil
 }
 
 // AddEventHandler registers h for Emit.

@@ -155,7 +155,7 @@ func TestSend_ReturnsIDAndSendsExactlyOnce(t *testing.T) {
 	s, c := f.live(t, userID)
 	c.SendID, c.SendAt = sendMsgID, time.Unix(testNowTS, 0)
 
-	res, err := s.Send(context.Background(), testChatJID(), "hi there")
+	res, err := s.Send(context.Background(), testChatJID(), "hi there", SendOptions{})
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestSend_ErrorsAreClassified(t *testing.T) {
 			s, c := f.live(t, userID)
 			c.SendErr = tc.sendErr
 
-			_, err := s.Send(context.Background(), testChatJID(), "x")
+			_, err := s.Send(context.Background(), testChatJID(), "x", SendOptions{})
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
@@ -216,7 +216,7 @@ func TestSend_CanceledCallIsUnconfirmed(t *testing.T) {
 	c.OnSend = func(context.Context, types.JID, string) { cancel() }
 	c.SendErr = context.Canceled
 
-	if _, err := s.Send(ctx, testChatJID(), "x"); !errors.Is(err, ErrSendUnconfirmed) || !errors.Is(err, context.Canceled) {
+	if _, err := s.Send(ctx, testChatJID(), "x", SendOptions{}); !errors.Is(err, ErrSendUnconfirmed) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want ErrSendUnconfirmed wrapping context.Canceled", err)
 	}
 }
@@ -230,7 +230,7 @@ func TestSend_LoggedOutMidSendNeedsPairing(t *testing.T) {
 	c.OnSend = func(context.Context, types.JID, string) { c.Emit(loggedOutEvent{Reason: "logged_out"}) }
 	c.SendErr = errors.New("websocket not connected")
 
-	if _, err := s.Send(context.Background(), testChatJID(), "x"); !errors.Is(err, ErrNeedsPairing) {
+	if _, err := s.Send(context.Background(), testChatJID(), "x", SendOptions{}); !errors.Is(err, ErrNeedsPairing) {
 		t.Fatalf("err = %v, want ErrNeedsPairing", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestSendTools_NeverMarkRead(t *testing.T) {
 			t.Fatalf("ResolveRecipient(%q): %v", raw, err)
 		}
 
-		if _, err := s.Send(ctx, jid, "x"); err != nil {
+		if _, err := s.Send(ctx, jid, "x", SendOptions{}); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
 	}
@@ -425,7 +425,7 @@ func TestSend_ConfirmedSendIsBuffered(t *testing.T) {
 	s, c := f.live(t, userID)
 	c.SendID, c.SendAt = sendMsgID, time.Unix(testNowTS, 0)
 
-	if _, err := s.Send(context.Background(), testChatJID(), "on my way"); err != nil {
+	if _, err := s.Send(context.Background(), testChatJID(), "on my way", SendOptions{}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 
@@ -465,7 +465,7 @@ func TestSend_RenewsRetentionWindow(t *testing.T) {
 
 	c.SendID, c.SendAt = sendMsgID, f.clock.Now()
 
-	if _, err := s.Send(context.Background(), testChatJID(), "yes"); err != nil {
+	if _, err := s.Send(context.Background(), testChatJID(), "yes", SendOptions{}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 
@@ -486,7 +486,7 @@ func TestSend_UnsentMessagesAreNotBuffered(t *testing.T) {
 		s, c := f.live(t, userID)
 		c.SendErr = sendErr
 
-		if _, err := s.Send(context.Background(), testChatJID(), "x"); err == nil {
+		if _, err := s.Send(context.Background(), testChatJID(), "x", SendOptions{}); err == nil {
 			t.Fatal("Send succeeded")
 		}
 
@@ -508,7 +508,7 @@ func TestSend_ConfirmedAfterLogoutIsNotKept(t *testing.T) {
 	c.SendID = sendMsgID
 	c.OnSend = func(context.Context, types.JID, string) { c.Emit(loggedOutEvent{Reason: "logged_out"}) }
 
-	if _, err := s.Send(context.Background(), testChatJID(), "late"); err != nil {
+	if _, err := s.Send(context.Background(), testChatJID(), "late", SendOptions{}); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 

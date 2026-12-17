@@ -27,7 +27,7 @@ The authorization server metadata is at `https://mcp.whatsapp-mcp.samber.dev/.we
 | Privacy policy, terms, support contact                                     | `site/src/pages/privacy.astro`, `terms.astro`, `OPERATOR_EMAIL`                     |
 | Claude plugin bundle                                                       | `plugin/claude/`, pinned by `TestClaudePluginPackage`, `TestClaudePluginDisclosure` |
 
-The hosted instance runs with `READ_ONLY=true`: `send_messages` is not registered, so it reads chats and sends nothing. Sending is not available yet; the pairing page offers an optional email waitlist. Each tool's `Access` in `internal/tools/registry.go` sets its hints.
+The hosted instance runs with `READ_ONLY=true`: `send_messages`, `revoke_messages` and `edit_messages` are not registered, so it reads chats and sends nothing. Sending is not available yet; the pairing page offers an optional email waitlist. Each tool's `Access` in `internal/tools/registry.go` sets its hints.
 
 ## Blockers before the review can pass
 
@@ -102,7 +102,7 @@ Portal steps (Submit new > Plugin bundle):
 
 1. Source: repository `samber/whatsapp-mcp`, plugin path `plugin/claude`, branch `main`.
 2. Run `claude plugin validate ./plugin/claude`, then **Validate** in the portal. Expect a policy hold on the name, which contains the WhatsApp brand (see Name and trademark).
-3. Data handling: the server links the user's account as a linked device through the unofficial whatsmeow client, and WhatsApp can ban accounts that use it; message content stays in memory only and is dropped 6 hours after the last message was received, sent or fetched in a chat (`MESSAGE_RETENTION` can only shorten it); per chat, the chat id plus the id, direction and time of the last message stay on disk until unlink, session death or 180 days of inactivity, and so do the name and member count of each joined group; whatsmeow also stores contact data and message ids it needs for decryption; data goes only to WhatsApp; not intended for people under 18.
+3. Data handling: the server links the user's account as a linked device through the unofficial whatsmeow client, and WhatsApp can ban accounts that use it; message content stays in memory only and is dropped 6 hours after the last message was received, sent or fetched in a chat (`MESSAGE_RETENTION` can only shorten it); per chat, the chat id plus the id, direction and time of the last message stay on disk until unlink, session death or 180 days of inactivity, and so do the name and member count of each joined group; whatsmeow also stores contact data and message ids it needs for decryption; group member lists (names and phone numbers) are read from WhatsApp when asked, the server keeps no member list, and the WhatsApp client library stores the id-to-number mappings of members with its other contact data; data goes only to WhatsApp; not intended for people under 18.
 4. Choose **GitHub push webhook** so each merge to `main` that touches `plugin/claude/` becomes a new version. Raise `version` in `plugin.json` with every change to the folder.
 
 `TestClaudePluginPackage` pins the manifest fields, the https `http` server on the hosted instance, the scope, the README length and the manifest license. `TestClaudePluginDisclosure` pins the disclosure phrases and forbids "24 hours" and "at most 6 hours".
