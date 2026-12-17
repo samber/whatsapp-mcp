@@ -226,7 +226,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - Session encryption decision: `docs/superpowers/specs/2026-12-04-session-encryption.md`
 - Plan: `docs/superpowers/plans/2026-12-04-whatsapp-mcp.md`
 - Auth package reference: `internal/mcpauth/README.md`
-- Operator docs: `docs/self-hosting.md`, `docs/security.md`, `docs/directory-submission.md`
+- Operator docs: `docs/self-hosting.md`, `docs/security.md`, `docs/data-flows.md` (mermaid flows, RAM state, single-instance warning; keep in sync with `internal/wa` and `internal/msgbuf`), `docs/directory-submission.md`
 
 ### Parked decisions and open items
 

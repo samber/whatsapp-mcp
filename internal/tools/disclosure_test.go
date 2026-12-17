@@ -13,6 +13,7 @@ import (
 var publicTexts = []string{
 	"../../README.md",
 	"../../docs/self-hosting.md",
+	"../../docs/data-flows.md",
 	"../../site/src/pages/privacy.astro",
 	"../../site/src/pages/terms.astro",
 	"../../site/src/pages/index.astro",

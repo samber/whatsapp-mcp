@@ -88,7 +88,7 @@ Available plans change often: check OpenAI's documentation before you start.
 
 ## 👮 Security
 
-Design and protections (OAuth 2.1, secret handling, pairing limits, what is encrypted at rest) are described in [Security notes](docs/security.md).
+Design and protections (OAuth 2.1, secret handling, pairing limits, what is encrypted at rest) are described in [Security notes](docs/security.md). Data flows between the server and the phone, in-memory state, and why the server runs as a single instance: [Data flows](docs/data-flows.md).
 
 ## 🏃 Self-hosting
 
