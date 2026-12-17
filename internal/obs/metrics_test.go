@@ -26,10 +26,13 @@ func exercise(m *Metrics) {
 	m.WaitlistSignup()
 	m.PhoneCodeRefused("rate")
 	m.SetAnchorsStored(3)
+	m.Subscribed(SubscriptionKindChat, SubscriptionOK)
+	m.SubscriptionNotified(NotificationSent)
 	m.WatchRuntime(Sources{
 		LiveSessions:   func() int { return 2 },
 		Pairings:       func() int { return 1 },
 		AnchorsDropped: func() uint64 { return 4 },
+		Subscriptions:  func() int { return 5 },
 	})
 }
 
@@ -255,6 +258,9 @@ func TestMetrics_RuntimeFamilies(t *testing.T) {
 		"client_disconnects_total":         {labelResult},
 		"waitlist_signups_total":           nil,
 		"pairing_phone_code_refused_total": {"reason"},
+		"subscriptions_active":             nil,
+		"subscriptions_opened_total":       {"kind", labelResult},
+		"subscription_notifications_total": {labelResult},
 	}
 
 	families, err := reg.Gather()
@@ -371,6 +377,8 @@ func TestMetrics_RuntimeNilSafe(t *testing.T) {
 	m.WaitlistSignup()
 	m.PhoneCodeRefused("rate")
 	m.SetAnchorsStored(1)
+	m.Subscribed(SubscriptionKindAll, SubscriptionOK)
+	m.SubscriptionNotified(NotificationSent)
 	m.WatchRuntime(Sources{})
 }
 
@@ -387,6 +395,47 @@ func TestMetrics_RevokeAndEditAreFixedOps(t *testing.T) {
 	for op, result := range map[string]string{"revoke": "ok", "edit": "error", labelOther: "ok"} {
 		if got := testutil.ToFloat64(m.upstreamRequests.WithLabelValues(op, result)); got != 1 {
 			t.Errorf("%s %s = %v, want 1", op, result, got)
+		}
+	}
+}
+
+// TestMetrics_Subscriptions: the fixed values keep their own series, anything
+// else collapses (an unknown kind to other, an unknown result to the failure
+// value), and the gauge reads the live count.
+func TestMetrics_Subscriptions(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	m := NewMetrics(reg)
+	m.Subscribed(SubscriptionKindAll, SubscriptionOK)
+	m.Subscribed(SubscriptionKindChat, SubscriptionRefused)
+	m.Subscribed("15555550123@s.whatsapp.net", "weird")
+	m.SubscriptionNotified(NotificationSent)
+	m.SubscriptionNotified(NotificationCoalesced)
+	m.SubscriptionNotified("user-42")
+	m.WatchRuntime(Sources{Subscriptions: func() int { return 7 }})
+
+	for name, c := range map[string]struct{ got, want float64 }{
+		"all ok":          {testutil.ToFloat64(m.subscribed.WithLabelValues("all", "ok")), 1},
+		"chat refused":    {testutil.ToFloat64(m.subscribed.WithLabelValues("chat", "refused")), 1},
+		"collapsed kind":  {testutil.ToFloat64(m.subscribed.WithLabelValues("other", "refused")), 1},
+		"sent":            {testutil.ToFloat64(m.subscriptions.WithLabelValues("sent")), 1},
+		"coalesced":       {testutil.ToFloat64(m.subscriptions.WithLabelValues("coalesced")), 1},
+		"collapsed fails": {testutil.ToFloat64(m.subscriptions.WithLabelValues("failed")), 1},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %v, want %v", name, c.got, c.want)
+		}
+	}
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+
+	for _, f := range families {
+		if f.GetName() == metricPrefix+"subscriptions_active" && f.GetMetric()[0].GetGauge().GetValue() != 7 {
+			t.Errorf("subscriptions_active = %v, want 7", f.GetMetric()[0].GetGauge().GetValue())
 		}
 	}
 }

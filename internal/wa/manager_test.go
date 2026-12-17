@@ -307,8 +307,8 @@ func TestManager_ConnectFailureIsRetried(t *testing.T) {
 func TestManager_DefaultLimits(t *testing.T) {
 	t.Parallel()
 
-	if defaultMaxLiveSessions != 200 || defaultIdleTimeout != 30*time.Minute || idleSweepInterval != time.Minute {
-		t.Errorf("defaults = %d, %v, %v; want 200, 30m, 1m", defaultMaxLiveSessions, defaultIdleTimeout, idleSweepInterval)
+	if defaultMaxLiveSessions != 1000 || defaultIdleTimeout != 30*time.Minute || idleSweepInterval != time.Minute {
+		t.Errorf("defaults = %d, %v, %v; want 1000, 30m, 1m", defaultMaxLiveSessions, defaultIdleTimeout, idleSweepInterval)
 	}
 }
 

@@ -21,10 +21,12 @@ import (
 
 const (
 	// defaultMaxLiveSessions caps the connected users: each holds a socket and
-	// up to msgbuf.MaxBytesPerUser of buffered text (200 x 2 MiB = 400 MiB).
-	defaultMaxLiveSessions = 200
+	// up to msgbuf.MaxBytesPerUser of buffered text (1000 x 2 MiB = 2 GiB at
+	// worst; sessions are far smaller in practice, but size the host for it).
+	defaultMaxLiveSessions = 1000
 	// defaultIdleTimeout disconnects a user idle that long: it frees sockets,
-	// and a reconnect costs one handshake.
+	// and a reconnect costs one handshake. A user with an open Watch is never
+	// idle: their subscription needs the connection to see messages arrive.
 	defaultIdleTimeout = 30 * time.Minute
 	// idleSweepInterval is how often idle sessions are looked for; a session
 	// lives at most this much past its idle timeout.
@@ -178,8 +180,12 @@ type Manager struct {
 	// deletion in progress, or one that failed every attempt): they need
 	// pairing again, whatever the store says. Unlink, the purge's Release and a
 	// new pairing (Adopt) clear the mark.
-	dead   map[string]struct{}
-	closed bool
+	dead map[string]struct{}
+	// watches holds each user's open subscriptions. A user with one is not
+	// swept as idle, and an incoming message of theirs reaches activity.
+	watches  map[string]map[*watch]struct{}
+	activity ActivityFunc
+	closed   bool
 	// events counts the session event handlers running; Close waits for them,
 	// so a session death never reaches the store after it closed. Add happens
 	// under mu and only while not closed.
@@ -268,6 +274,7 @@ func NewManager(cfg ManagerConfig, deps ManagerDeps) *Manager {
 		after:      time.After,
 		live:       make(map[string]*liveSession),
 		dead:       make(map[string]struct{}),
+		watches:    make(map[string]map[*watch]struct{}),
 	}
 }
 
@@ -585,13 +592,18 @@ func (m *Manager) liveCount() int {
 }
 
 // takeIdleLocked removes and returns the connected sessions with no call in
-// flight, idle for at least the idle timeout. Caller holds m.mu.
+// flight, idle for at least the idle timeout. A session whose user has an open
+// watch is never taken. Caller holds m.mu.
 func (m *Manager) takeIdleLocked() []*liveSession {
 	now := m.now()
 
 	var idle []*liveSession
 
 	for id, s := range m.live {
+		if m.watchedLocked(id) {
+			continue
+		}
+
 		if s.idleSince(now) >= m.cfg.IdleTimeout {
 			idle = append(idle, s)
 
@@ -827,6 +839,8 @@ func (m *Manager) release(ctx context.Context, userID, deviceJID string, connect
 
 	var live client
 
+	m.endWatches(userID)
+
 	if s := m.takeLive(userID); s != nil {
 		s.end(ErrNeedsPairing)
 		s.quiesce()
@@ -882,6 +896,7 @@ func (m *Manager) die(s *liveSession, reason string) {
 
 	m.setDead(s.userID, true)
 	m.remove(s)
+	m.endWatches(s.userID)
 	s.quiesce()
 
 	if c := s.client(); c != nil {
@@ -980,6 +995,10 @@ func (m *Manager) replaced(s *liveSession) {
 		return
 	}
 
+	// The connection is gone and nothing reconnects it until a call comes: the
+	// subscriptions end, so their clients reopen them.
+	m.endWatches(s.userID)
+
 	ctx, cancel := context.WithTimeout(context.Background(), sessionEventTimeout)
 	defer cancel()
 
@@ -1026,6 +1045,8 @@ func (m *Manager) Close(deadline time.Time) error {
 	m.mu.Lock()
 	m.closed = true
 	all := make([]*liveSession, 0, len(m.live))
+	watches := m.watches
+	m.watches = make(map[string]map[*watch]struct{})
 
 	for id, s := range m.live {
 		all = append(all, s)
@@ -1033,6 +1054,12 @@ func (m *Manager) Close(deadline time.Time) error {
 		delete(m.live, id)
 	}
 	m.mu.Unlock()
+
+	for _, set := range watches {
+		for w := range set {
+			w.finish()
+		}
+	}
 
 	var wg sync.WaitGroup
 

@@ -93,7 +93,8 @@ Available plans change often: check OpenAI's documentation before you start.
 ## 😰 Known limits
 
 - **No search and no old history.** The server keeps no message store. It reads the messages it received while connected, plus what your phone returns when asked, and the phone must be online and can take about 20 seconds to answer.
-- **A restart or an idle disconnect empties the memory.** Right after the server reconnects, the first page of a chat can lack the newest messages: the result then says `may_be_stale`.
+- **A restart or an idle disconnect empties the memory.** Right after the server reconnects, the first page of a chat can lack the newest messages: the result then says `may_be_stale`. An open subscription (below) keeps your session connected, so it is not idle.
+- **Subscriptions need a client that supports them.** An assistant can wait for new messages in one chat, or in every chat, instead of polling: it subscribes to the resource and reads the chat when notified. Only clients speaking MCP 2026-07-28 or later can; the notification holds no message text.
 - **Rate limits.** Each user has a per-minute budget of reads and of writes, set by the operator (defaults in [Self-hosting](docs/self-hosting.md#configuration)), and the instance shares one budget of WhatsApp requests. Over a limit, the tool returns "rate limited, retry after N s", or a partial answer that says so.
 - **Session death.** If you remove the device on your phone, or WhatsApp logs it out or bans the account, the server deletes the session and your data, and every tool asks you to link again.
 

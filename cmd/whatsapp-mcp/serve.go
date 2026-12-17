@@ -133,11 +133,7 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 
 	refreshAnchorsStored(ctx, metrics, st, log)
 	obs.RegisterMsgbuf(reg, buf)
-	metrics.WatchRuntime(obs.Sources{
-		LiveSessions:   sessions.LiveSessions,
-		Pairings:       pairing.InProgress,
-		AnchorsDropped: sessions.AnchorsDropped,
-	})
+	metrics.WatchRuntime(runtimeSources(side))
 
 	a, err := newApp(appDeps{
 		cfg:            cfg,
@@ -146,6 +142,7 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 		authStore:      authStore,
 		sessions:       sessions,
 		accounts:       sessions,
+		watches:        sessions,
 		upstream:       pairing,
 		log:            log,
 		metrics:        metrics,
@@ -256,6 +253,16 @@ func (ms mounts) Mount(mux *http.ServeMux) {
 	}
 }
 
+// runtimeSources are the live figures the metrics read at scrape time.
+func runtimeSources(side whatsappSide) obs.Sources {
+	return obs.Sources{
+		LiveSessions:   side.sessions.LiveSessions,
+		Pairings:       side.pairing.InProgress,
+		AnchorsDropped: side.sessions.AnchorsDropped,
+		Subscriptions:  side.sessions.ActiveWatches,
+	}
+}
+
 // appDeps is what newApp wires together. auth is complete (issuer, callback,
 // secret...); sessions serves the tool calls and upstream signs users in.
 type appDeps struct {
@@ -268,6 +275,9 @@ type appDeps struct {
 	// production, which also unlinks a user whose last MCP client ended
 	// (clientUnlinker).
 	accounts tools.Accounts
+	// watches opens the MCP subscriptions; the session manager in production.
+	// Nil (nullable) serves none.
+	watches  tools.Watcher
 	upstream mcpauth.Upstream
 	log      *slog.Logger
 	metrics  *obs.Metrics
@@ -317,6 +327,7 @@ func newApp(d appDeps) (*app, error) {
 
 	lim := limits.New(d.cfg.RateLimitReads, d.cfg.RateLimitWrites, limits.WithGlobal(d.cfg.RateLimitGlobal))
 	deps.Sessions, deps.Accounts, deps.Store, deps.Limiter = d.sessions, d.accounts, d.st, lim
+	deps.Watches = d.watches
 	deps.Verifier, deps.ResourceMetadataURL = authSrv.Verifier(), authSrv.ResourceMetadataURL()
 	deps.Version, deps.Logger, deps.Metrics, deps.Draining = appVersion(), d.log, d.metrics, d.draining
 	deps.AccountJIDs = accountJIDs(d.st)

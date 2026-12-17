@@ -91,7 +91,8 @@ Consequences:
 ## What is kept in memory
 
 - Message text and sender names live in a per-user buffer in memory and nowhere else. A chat's messages expire together 6 hours after the last message was received, sent or fetched in that chat (`MESSAGE_RETENTION` can shorten that window); reads do not extend it. A chat that keeps receiving messages keeps its recent messages while it stays active: per user, the buffer is capped at 2000 messages, 2 MiB of accounted bytes and 500 chats, and the oldest messages by date go first.
-- A restart, an idle disconnect (30 minutes without use), an unlink and a session death empty the buffer of the user.
+- A restart, an idle disconnect (30 minutes without use), an unlink and a session death empty the buffer of the user. While an MCP subscription is open for the user, their session stays connected and is never idle.
+- A subscription notification names the resource, and for every chat the chat id, to the user's own MCP client only; it never holds message text, and the server never logs it.
 - Media is never downloaded: a media message is kept as its kind and its caption.
 - Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data. `list_group_members` is a read tool: one request to WhatsApp per call, no server table and no server cache of member lists; the WhatsApp client library keeps its own group cache in memory and stores id-to-number mappings and contact data on disk, as it does for `list_groups`.
 - The send quotas and the `ref` memory of `send_messages` are in memory too, and reset on restart.

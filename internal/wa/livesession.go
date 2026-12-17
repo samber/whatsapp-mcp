@@ -1019,6 +1019,12 @@ func (s *liveSession) onLive(msg Message) {
 	}
 
 	s.m.buf.PutChats(s.userID, cur)
+
+	// Only messages from others signal a watcher: the user's own sends are
+	// known to them, and a watch is how Claude waits for an answer.
+	if !msg.FromMe {
+		s.m.noteActivity(s.userID, msg.ChatJID)
+	}
 }
 
 func (s *liveSession) confirm(chat string) {

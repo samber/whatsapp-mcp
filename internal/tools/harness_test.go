@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -557,6 +558,11 @@ type harness struct {
 	reg      *prometheus.Registry
 	srv      *httptest.Server
 	session  *mcp.ClientSession
+	// server is the Server behind srv.
+	server *Server
+	// acks counts the subscriptions/listen acknowledgments the server sent: it
+	// sends one once the SDK holds the subscriptions of the stream.
+	acks atomic.Int64
 }
 
 // harnessConfig is what options may change before the server is built.
@@ -642,7 +648,10 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 
 	cfg.deps.Logger = slog.New(logHandler)
 
-	handler := newHandler(cfg.deps, append(slices.Clone(catalog), cfg.extra...))
+	h.server = newServer(cfg.deps, append(slices.Clone(catalog), cfg.extra...))
+	h.server.mcp.AddSendingMiddleware(h.countAcks)
+
+	handler := serverHandler(cfg.deps, h.server)
 	if cfg.wrap != nil {
 		handler = cfg.wrap(handler)
 	}
@@ -883,5 +892,19 @@ func offlineDeps() Deps {
 		Store:    &fakeToucher{},
 		Limiter:  limits.New(testRateBudget, testRateBudget),
 		Version:  "test",
+	}
+}
+
+// methodSubscriptionsAck is the notification that opens a listen stream.
+const methodSubscriptionsAck = "notifications/subscriptions/acknowledged"
+
+// countAcks is a sending middleware counting listen acknowledgments.
+func (h *harness) countAcks(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if method == methodSubscriptionsAck {
+			h.acks.Add(1)
+		}
+
+		return next(ctx, method, req)
 	}
 }

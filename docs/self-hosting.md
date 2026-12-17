@@ -147,6 +147,9 @@ With `--metrics`, the endpoint serves these metrics, all prefixed `whatsapp_mcp_
 | `undecryptable_messages_total` | `kind`: `undecryptable`, `unavailable`. Messages that reached a session unreadable and are lost to it. A steady rate means missing messages in group chats. |
 | `client_disconnects_total` | `result`: `kept`, `unlinked`, `error`. MCP clients that lost their last token (revoked, a refresh token reused, or expired). `kept`: another client still holds the phone. `unlinked`: it was the last one, so the device was logged out and the user's data deleted. |
 | `pairing_phone_code_refused_total` | `reason`: `rate`, `cooldown`, `full`. Linking-code requests refused before WhatsApp. |
+| `subscriptions_active` | Gauge. MCP subscriptions open (see `subscriptions/listen` in [Data flows](data-flows.md#subscriptions)). Each keeps its user's WhatsApp session connected, so it counts against `live_sessions` and the 30-minute idle disconnect does not apply to that user. |
+| `subscriptions_opened_total` | `kind`: `all` (every chat), `chat` (one chat), `other` (a resource URI that names neither); `result`: `ok`, `refused` (bad URI, no read permission, rate limit, 50 subscriptions already open for the account, WhatsApp not linked, server at capacity). |
+| `subscription_notifications_total` | `result`: `sent` (one notification written to one listener), `failed` (the write failed or timed out), `coalesced` (a message that rode on the notification already scheduled for its chat). |
 | `anchors_stored` | Gauge. Chat anchors on disk, all users; refreshed at start and after each anchor write. |
 | `anchors_dropped_total` | Invalid chat anchors refused since start. |
 | `waitlist_signups_total` | Accepted sign-ups of the optional email list on the page after pairing (shown to accounts that cannot send). |

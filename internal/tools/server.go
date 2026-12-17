@@ -41,6 +41,12 @@ const (
 	// instructionsReadOnly is added in read-only mode with no allowlist, so
 	// assistants do not promise to send.
 	instructionsReadOnly = " Sending messages is disabled on this server: do not offer to send, edit or delete messages."
+	// instructionsSubscribe is added when the server serves subscriptions. It
+	// points to read_chat, which holds the text: a notification never does.
+	instructionsSubscribe = " To wait for new messages instead of polling, subscribe (subscriptions/listen) to the resource whatsapp://chats for every chat, or whatsapp://chats/{chat} for one chat (chat is a chat id from list_chats, \"@\" written %40). " +
+		"A notification only says a message from someone else arrived: on whatsapp://chats its _meta[\"whatsapp-mcp.samber.dev/chat\"] names the chat. Then call read_chat. " +
+		"Messages that arrived before the subscription opened raise no notification: call read_chat once after subscribing. " +
+		"A subscription keeps the user's WhatsApp connected on the server while it is open, so end it when the user no longer waits."
 	// instructionsMaybeReadOnly is added in read-only mode with an allowlist:
 	// the instructions are the same for every account, so they point to the
 	// per-account flag.
@@ -53,8 +59,18 @@ const (
 )
 
 // instructionsFor is the instructions text for deps: the base text, plus one
-// sentence in read-only mode.
+// sentence in read-only mode and one when subscriptions are served.
 func instructionsFor(deps Deps) string {
+	text := writeInstructions(deps)
+	if deps.Watches != nil {
+		text += instructionsSubscribe
+	}
+
+	return text
+}
+
+// writeInstructions is the base text plus the sentence on sending, if any.
+func writeInstructions(deps Deps) string {
 	switch {
 	case !deps.ReadOnly && deps.Scopes != nil:
 		return serverInstructions + instructionsMaybeReadOnly
@@ -118,6 +134,10 @@ type Deps struct {
 	// on it, while tool calls run on. Nil (nullable) keeps a stream open
 	// until its client leaves.
 	Draining <-chan struct{}
+	// Watches opens subscriptions and reports incoming messages;
+	// *wa.Manager in production. Nil (nullable) serves no subscription: the
+	// server advertises no resources.
+	Watches Watcher
 
 	// ReadOnly disables sending (READ_ONLY): the write tools are hidden and
 	// refused, except for the accounts of ReadOnlyAllowlist.
@@ -144,6 +164,11 @@ type Deps struct {
 	// one tool set it: registering every tool remarshals every input schema,
 	// which costs minutes per suite under the race detector.
 	onlyTools map[string]struct{}
+	// notifyDelay and notifyAfter set the gathering of subscription updates; nil
+	// and zero (nullable) are the real delay and timer. Tests run the timer by
+	// hand.
+	notifyDelay time.Duration
+	notifyAfter func(d time.Duration, f func())
 }
 
 // skipsTool reports whether Register must leave the tool out.
@@ -179,6 +204,10 @@ type Server struct {
 	// user's write lock (sendMu guards the map itself).
 	sendMu   sync.Mutex
 	lastSend map[string]time.Time
+	// subs is the open subscriptions; notify gathers a chat's updates before
+	// they go out.
+	subs   *subscriptions
+	notify *notifier
 }
 
 // NewServer builds the MCP server with every catalog tool registered.
@@ -195,37 +224,64 @@ var schemaCache = mcp.NewSchemaCache()
 
 // serverCapabilities advertises tools/listChanged explicitly: the SDK infers it
 // only once a tool is registered. A non-nil Capabilities replaces the SDK
-// default, so logging is restated here to keep it advertised.
-func serverCapabilities() *mcp.ServerCapabilities {
-	return &mcp.ServerCapabilities{
+// default, so logging is restated here to keep it advertised. Resources, with
+// subscribe, are advertised only when the server can serve subscriptions.
+func serverCapabilities(deps Deps) *mcp.ServerCapabilities {
+	caps := &mcp.ServerCapabilities{
 		Logging: &mcp.LoggingCapabilities{}, //nolint:staticcheck // SA1019: deprecated since protocol 2026-07-28 but still served to clients on older versions
 		Tools:   &mcp.ToolCapabilities{ListChanged: true},
 	}
+
+	if deps.Watches != nil {
+		caps.Resources = subscriptionCapability()
+	}
+
+	return caps
 }
 
 // newServer builds the MCP server with the given tool groups registered in
 // order; tests add their own groups.
 func newServer(deps Deps, groups []func(*Server)) *Server {
 	now := deps.sendClock().Now
+	opts := &mcp.ServerOptions{
+		Instructions: instructionsFor(deps),
+		// go-sdk logs the resource URI of each subscription: it holds a chat id.
+		Logger:       sdkLogger(deps.logger()),
+		SchemaCache:  schemaCache,
+		Capabilities: serverCapabilities(deps),
+		SupportedProtocolVersions: []string{
+			protocolVersion20260728,
+			protocolVersion20251125,
+			protocolVersion20250618,
+		},
+	}
+
 	s := &Server{
 		deps:        deps,
 		refs:        newRefStore(now),
 		userSends:   limits.NewSendQuota(sendsPerHour, sendsPerDay, now),
 		globalSends: limits.NewSendQuota(cmp.Or(deps.GlobalSendsPerHour, limits.DefaultGlobalSendsPerHour), cmp.Or(deps.GlobalSendsPerDay, limits.DefaultGlobalSendsPerDay), now),
 		lastSend:    make(map[string]time.Time),
-		mcp: mcp.NewServer(&mcp.Implementation{Name: serverName, Title: serverTitle, Version: deps.Version, Icons: serverIcons()}, &mcp.ServerOptions{
-			Instructions: instructionsFor(deps),
-			Logger:       deps.logger(),
-			SchemaCache:  schemaCache,
-			Capabilities: serverCapabilities(),
-			SupportedProtocolVersions: []string{
-				protocolVersion20260728,
-				protocolVersion20251125,
-				protocolVersion20250618,
-			},
-		}),
+		subs:        newSubscriptions(),
 	}
-	s.mcp.AddReceivingMiddleware(s.recordRejectedInput, endListenWhenDraining(deps.Draining))
+
+	s.notify = &notifier{
+		delay:   cmp.Or(deps.notifyDelay, defaultNotifyDelay),
+		after:   afterFunc,
+		fire:    s.notifyListeners,
+		pending: make(map[notifyKey]struct{}),
+	}
+
+	if deps.notifyAfter != nil {
+		s.notify.after = deps.notifyAfter
+	}
+
+	if deps.Watches != nil {
+		opts.SubscribeHandler, opts.UnsubscribeHandler = s.subscribe, s.unsubscribe
+	}
+
+	s.mcp = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: serverTitle, Version: deps.Version, Icons: serverIcons()}, opts)
+	s.mcp.AddReceivingMiddleware(s.recordRejectedInput, endListenStream(deps.Draining), refuseLegacySubscribe)
 
 	if deps.filtersToolsPerUser() {
 		s.mcp.AddReceivingMiddleware(deps.filterToolsList())
@@ -235,8 +291,16 @@ func newServer(deps Deps, groups []func(*Server)) *Server {
 		register(s)
 	}
 
+	if deps.Watches != nil {
+		s.registerResources()
+		deps.Watches.OnActivity(s.onActivity)
+	}
+
 	return s
 }
+
+// afterFunc runs f after d on its own goroutine.
+func afterFunc(d time.Duration, f func()) { time.AfterFunc(d, f) }
 
 // methodToolsCall is the JSON-RPC method of a tool call.
 const methodToolsCall = "tools/call"
@@ -245,33 +309,6 @@ const methodToolsCall = "tools/call"
 // stream (protocol 2026-07-28). Its handler returns only when its context
 // ends, so its HTTP request stays open until the client leaves.
 const methodSubscriptionsListen = "subscriptions/listen"
-
-// endListenWhenDraining returns a middleware ending every
-// subscriptions/listen call once draining is closed: go-sdk then answers it
-// with its graceful end result and the HTTP request completes. Other methods
-// pass through untouched.
-func endListenWhenDraining(draining <-chan struct{}) mcp.Middleware {
-	return func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			if method != methodSubscriptionsListen || draining == nil {
-				return next(ctx, method, req)
-			}
-
-			ctx, cancel := context.WithCancel(ctx)
-			defer cancel()
-
-			go func() {
-				select {
-				case <-draining:
-					cancel()
-				case <-ctx.Done():
-				}
-			}()
-
-			return next(ctx, method, req)
-		}
-	}
-}
 
 // handlerRanKey keys, in a tools/call context, the flag handle sets when a
 // registered handler ran.
@@ -341,7 +378,12 @@ func NewHandler(deps Deps) http.Handler {
 }
 
 func newHandler(deps Deps, groups []func(*Server)) http.Handler {
-	srv := newServer(deps, groups).mcp
+	return serverHandler(deps, newServer(deps, groups))
+}
+
+// serverHandler is the /mcp handler of s.
+func serverHandler(deps Deps, s *Server) http.Handler {
+	srv := s.mcp
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 		Stateless: true,
 		Logger:    deps.logger(),
