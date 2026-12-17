@@ -32,7 +32,7 @@ const (
 // Fixed label value sets. They are the contract of docs/self-hosting.md.
 var (
 	// upstreamOps are the requests to WhatsApp the metric tells apart.
-	upstreamOps = []string{"connect", "send", "history", "recent_chats", "groups", "logout", "pair"}
+	upstreamOps = []string{"connect", "send", "revoke", "edit", "history", "recent_chats", "groups", "logout", "pair"}
 	// upstreamResults are how such a request ends.
 	upstreamResults = []string{"ok", "error"}
 	// deathReasons are why a session died (wa.ReasonLoggedOut, ReasonBanned,
@@ -84,7 +84,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		upstreamRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "upstream_requests_total",
-			Help:      "Requests to WhatsApp by op (connect, send, history, recent_chats, groups, logout, pair) and result (ok, error).",
+			Help:      "Requests to WhatsApp by op (connect, send, revoke, edit, history, recent_chats, groups, logout, pair) and result (ok, error).",
 		}, []string{labelOp, labelResult}),
 		sessionDeaths: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace,

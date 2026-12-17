@@ -647,6 +647,8 @@ var publicSentinels = []struct {
 	{wa.ErrChatNotLoaded, msgChatNotLoaded},
 	{wa.ErrInvalidChat, msgInvalidChat},
 	{wa.ErrInvalidCursor, msgInvalidCursor},
+	{wa.ErrInvalidGroup, msgInvalidGroup},
+	{wa.ErrNotGroupMember, msgNotGroupMember},
 	{wa.ErrShuttingDown, msgShuttingDown},
 	{wa.ErrSessionCapReached, msgSessionCap},
 }

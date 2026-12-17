@@ -144,6 +144,7 @@ const HIGHLIGHT_WORDS = 3;
         Per joined group, its name and member count are stored on disk the same way, and refreshed while you use the
         service.
       </li>
+      <li>Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.</li>
       <li>
         Sending is not available yet on this hosted service: it reads your chats and sends nothing. The page after pairing
         offers an optional email waitlist, for one contact when sending opens.

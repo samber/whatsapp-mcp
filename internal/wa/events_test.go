@@ -302,3 +302,17 @@ func TestTranslate_LiveMessage(t *testing.T) {
 		t.Errorf("translate = %#v, want a live text message", evs[0])
 	}
 }
+
+// TestMessageConversion_SenderHasNoDevicePart pins that the stored sender id
+// names the person: read_chat shows it as sender_id, which mentions reuse.
+func TestMessageConversion_SenderHasNoDevicePart(t *testing.T) {
+	t.Parallel()
+
+	info := testInfo()
+	info.Sender = types.NewADJID("15555550123", 0, 12)
+
+	got, ok := convertMessage(info, &waE2E.Message{Conversation: new("hello")})
+	if !ok || got.SenderJID != changeSenderJID {
+		t.Fatalf("sender = %q, %v; want the id without device part", got.SenderJID, ok)
+	}
+}

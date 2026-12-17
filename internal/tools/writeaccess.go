@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	// msgWritesDisabled answers send_messages for an account that may not send
-	// (spec "Read-only mode"): verbatim, it names no account and no list.
-	msgWritesDisabled = "Sending is disabled on this server for now."
+	// msgWritesDisabled answers send_messages, revoke_messages and edit_messages
+	// for an account that may not write (spec "Read-only mode"): verbatim, it
+	// names no tool, no account and no list.
+	msgWritesDisabled = "Sending, editing and deleting messages is disabled on this server for now."
 	// msgNoScope answers any scoped tool of a user who allowed nothing: the
 	// choice page after pairing was never completed.
 	msgNoScope = "The user has not allowed this server to do anything yet. Ask the user to open the connector page of this server and pair WhatsApp again, then choose what to allow."
@@ -126,9 +127,13 @@ func (a Allowlist) matchesAccount(accountJID string) bool {
 // (see matchesAccount).
 func (a Allowlist) Allows(accountJID string) bool { return a.matchesAccount(accountJID) }
 
-// sendRegistered reports whether send_messages is registered at all: always
+// writeTools are the tools that send an outbound message: they are registered,
+// listed and refused together, by the same rule.
+var writeTools = []string{toolSendMessages, toolRevokeMessages, toolEditMessages}
+
+// sendRegistered reports whether the write tools are registered at all: always
 // outside read-only mode, and in read-only mode only for an allowlist, whose
-// accounts may call it.
+// accounts may call them.
 func (d Deps) sendRegistered() bool { return !d.ReadOnly || d.ReadOnlyAllowlist.Len() > 0 }
 
 // filtersToolsPerUser reports whether tools/list differs per account.
@@ -223,10 +228,10 @@ func (d Deps) writeGate(ctx context.Context, userID string) error {
 	return nil
 }
 
-// filterToolsList returns a middleware hiding send_messages from the
+// filterToolsList returns a middleware hiding the write tools from the
 // tools/list answer of an account that may not send, and marking every answer
 // private, since it differs per account. A failed account read hides the
-// tool: the handler refuses the call anyway.
+// tools: the handler refuses the call anyway.
 func (d Deps) filterToolsList() mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -246,12 +251,12 @@ func (d Deps) filterToolsList() mcp.Middleware {
 
 			allowed, aerr := d.writesEnabled(ctx, userID)
 			if aerr != nil {
-				d.logger().WarnContext(ctx, "tools: write access lookup failed, send_messages hidden",
+				d.logger().WarnContext(ctx, "tools: write access lookup failed, write tools hidden",
 					slog.String("user_id", userID), slog.String(keyErrorType, logerr.Type(aerr)))
 			}
 
 			if !allowed {
-				list.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *mcp.Tool) bool { return t.Name == toolSendMessages })
+				list.Tools = slices.DeleteFunc(slices.Clone(list.Tools), func(t *mcp.Tool) bool { return slices.Contains(writeTools, t.Name) })
 			}
 
 			return list, nil

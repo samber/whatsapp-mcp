@@ -185,6 +185,7 @@ func TestReadTools_NeverMarkRead(t *testing.T) {
 	s, c := f.live(t, userID)
 	c.ContactsMap = dirContacts()
 	c.Groups = []*types.GroupInfo{groupInfo(t, dirGroupA, "Chess", 2)}
+	c.GroupInfos = map[types.JID]*types.GroupInfo{c.Groups[0].JID: c.Groups[0]}
 	answerRecent(c, historyChat{JID: testChatJID().String(), Msgs: []Message{chatMsg("m1", testNowTS, "hi")}, RawCount: 1})
 	answerHistory(c, chatMsg("m0", testNowTS-60, "older"))
 
@@ -206,9 +207,14 @@ func TestReadTools_NeverMarkRead(t *testing.T) {
 		t.Fatalf("Groups: %v", err)
 	}
 
+	if _, err := s.GroupMembers(ctx, dirGroupA); err != nil {
+		t.Fatalf("GroupMembers: %v", err)
+	}
+
 	allowed := map[string]bool{
 		watest.CallConnect: true, watest.CallAddEventHandler: true, watest.CallRequestHistory: true,
 		watest.CallRequestRecentChats: true, watest.CallContacts: true, watest.CallContact: true, watest.CallJoinedGroups: true,
+		watest.CallGroupInfo: true, watest.CallPhoneForLID: true,
 	}
 
 	called := map[string]bool{}
@@ -223,7 +229,7 @@ func TestReadTools_NeverMarkRead(t *testing.T) {
 
 	// Positive control: the calls the tools exist for did happen, so the
 	// allow-list above is checked against real traffic.
-	for _, name := range []string{watest.CallRequestRecentChats, watest.CallContacts, watest.CallJoinedGroups} {
+	for _, name := range []string{watest.CallRequestRecentChats, watest.CallContacts, watest.CallJoinedGroups, watest.CallGroupInfo} {
 		if !called[name] {
 			t.Errorf("call %q never happened; calls = %v", name, c.Calls())
 		}

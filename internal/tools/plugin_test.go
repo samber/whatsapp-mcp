@@ -160,8 +160,9 @@ var (
 	// directories' names, which the Claude bundle must not mention.
 	claudeForbiddenExtra = []string{"openai", "chatgpt", "google contacts"}
 	// claudeDescriptionSkipped are shared phrases the description is too short
-	// to carry: the unlink lifetime and what restarts the retention window.
-	claudeDescriptionSkipped = []string{"until unlink", "received, sent or fetched"}
+	// to carry: the unlink lifetime, what restarts the retention window and
+	// the group member lists sentence.
+	claudeDescriptionSkipped = []string{"until unlink", "received, sent or fetched", groupMembersPhrase}
 )
 
 // claudePhrases returns the phrases a text must contain and must not contain.

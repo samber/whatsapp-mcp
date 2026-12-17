@@ -47,3 +47,11 @@ func enumString(s *jsonschema.Schema, name, def string, values ...string) {
 
 	p.Default = json.RawMessage(strconv.Quote(def))
 }
+
+// boundArray makes the property schema s an array of minItems to maxItems
+// entries. A Go slice infers as array-or-null, and null is never a valid list
+// of items.
+func boundArray(s *jsonschema.Schema, minItems, maxItems int) {
+	s.Type, s.Types = "array", nil
+	s.MinItems, s.MaxItems = &minItems, &maxItems
+}

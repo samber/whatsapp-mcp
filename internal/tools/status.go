@@ -33,7 +33,7 @@ func accountTools(s *Server) {
 		Title: "Check the WhatsApp connection",
 		Description: "Reports whether this server's link to the user's WhatsApp works: linked, connecting, needs_pairing or temporarily_banned, with what to do next. " +
 			"Use it when another tool says WhatsApp is not linked, or before telling the user to reconnect. " +
-			"writes_enabled says whether send_messages may send from this account. " +
+			"writes_enabled says whether send_messages, revoke_messages and edit_messages may act from this account. " +
 			"It does not connect to WhatsApp and costs no request budget.",
 		Access:    Read,
 		NoSession: true,
@@ -64,7 +64,7 @@ type connectionStatusOut struct {
 	Status  string `json:"status" jsonschema:"linked, connecting, needs_pairing or temporarily_banned."`
 	Message string `json:"message" jsonschema:"What the status means and what to do next."`
 	// WritesEnabled is false when this server disables sending for the caller.
-	WritesEnabled bool `json:"writes_enabled" jsonschema:"True when send_messages may send from this account; false when sending is disabled for it on this server."`
+	WritesEnabled bool `json:"writes_enabled" jsonschema:"True when send_messages, revoke_messages and edit_messages may act from this account; false when sending is disabled for it on this server."`
 }
 
 // connectionMessage is the advice for status, or "" for a status it does not

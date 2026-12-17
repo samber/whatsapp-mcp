@@ -265,7 +265,9 @@ func convertMessage(info types.MessageInfo, msg *waE2E.Message) (Message, bool) 
 		Text:       text,
 	}
 	if !info.Sender.IsEmpty() {
-		out.SenderJID = info.Sender.String()
+		// The person's id, without device part: read_chat shows it as
+		// sender_id, which mentions and quotes reuse.
+		out.SenderJID = info.Sender.ToNonAD().String()
 	}
 
 	return out, true

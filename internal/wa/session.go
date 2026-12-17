@@ -69,16 +69,35 @@ type Session interface {
 	// Groups lists up to limit joined groups ordered by name. It asks
 	// WhatsApp's servers once; a failed request is ErrPhoneUnavailable.
 	Groups(ctx context.Context, limit int) ([]Group, error)
+	// GroupMembers lists the members of one joined group. It asks WhatsApp's
+	// servers once and keeps no member list; whatsmeow itself caches the group
+	// in memory and stores the id-to-number mappings it learns. A group id that is not a group chat id
+	// is ErrInvalidGroup; a group the user is not in, or that does not exist,
+	// is ErrNotGroupMember; any other failed request is ErrPhoneUnavailable.
+	GroupMembers(ctx context.Context, groupJID string) (GroupMembers, error)
 	// ResolveRecipient returns r's chat id when it is a chat the user already
 	// has: held in memory or with a stored anchor, a contact, or a joined
 	// group (the only check that asks WhatsApp, for one request of the
 	// budget). Anything else is ErrUnknownRecipient.
 	ResolveRecipient(ctx context.Context, r Recipient) (types.JID, error)
-	// Send sends one text message to a resolved chat. It sets no presence or
-	// typing state and sends no read receipt. ErrSendFailed means WhatsApp did
-	// not accept it; ErrSendUnconfirmed (wrapping the context error when the
-	// call ended) that it may still be delivered.
-	Send(ctx context.Context, to types.JID, text string) (SendResult, error)
+	// HeldMessage returns message id of chat when the buffer holds it. It
+	// sends nothing and does not extend the chat's window.
+	HeldMessage(chatJID, id string) (Message, bool)
+	// Send sends one text message to a resolved chat, as a reply and with
+	// mentions when opts says so. It sets no presence or typing state and sends
+	// no read receipt. ErrSendFailed means WhatsApp did not accept it;
+	// ErrSendUnconfirmed (wrapping the context error when the call ended) that
+	// it may still be delivered.
+	Send(ctx context.Context, to types.JID, text string, opts SendOptions) (SendResult, error)
+	// Revoke deletes the user's own message id of chat for everyone. It never
+	// names another sender, so it is never an admin delete in a group. On
+	// success the message leaves the buffer, and the chat's window is not
+	// extended. Errors are Send's: ErrSendFailed, ErrSendUnconfirmed.
+	Revoke(ctx context.Context, chat types.JID, id string) (SendResult, error)
+	// Edit replaces the text of the user's own message id of chat. On success
+	// the buffered text is replaced and the message keeps its time. Errors are
+	// Send's.
+	Edit(ctx context.Context, chat types.JID, id, text string) (SendResult, error)
 }
 
 // Contact is one entry of the address book the session store holds. Name is
@@ -197,4 +216,10 @@ var (
 	// cursor was given and no anchor is stored for the chat, so there is no
 	// message to page back from.
 	ErrChatNotLoaded = errors.New("wa: chat not loaded")
+	// ErrInvalidGroup means a group argument is not a group chat id. Its text
+	// never quotes the input.
+	ErrInvalidGroup = errors.New("wa: invalid group id")
+	// ErrNotGroupMember means the user is not in the group, or no such group
+	// exists: WhatsApp answers both the same way.
+	ErrNotGroupMember = errors.New("wa: not a member of the group")
 )

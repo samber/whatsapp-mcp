@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 )
@@ -14,6 +15,8 @@ import (
 const (
 	OpConnect     = "connect"
 	OpSend        = "send"
+	OpRevoke      = "revoke"
+	OpEdit        = "edit"
 	OpHistory     = "history"
 	OpRecentChats = "recent_chats"
 	OpGroups      = "groups"
@@ -81,11 +84,25 @@ func (m meteredClient) Logout(ctx context.Context) error {
 	return err
 }
 
-func (m meteredClient) SendText(ctx context.Context, to types.JID, text string) (string, time.Time, error) {
-	id, at, err := m.client.SendText(ctx, to, text)
+func (m meteredClient) SendText(ctx context.Context, to types.JID, text string, ci *waE2E.ContextInfo) (string, time.Time, error) {
+	id, at, err := m.client.SendText(ctx, to, text, ci)
 	m.done(OpSend, err)
 
 	return id, at, err
+}
+
+func (m meteredClient) Revoke(ctx context.Context, chat types.JID, id string) (string, time.Time, error) {
+	rid, at, err := m.client.Revoke(ctx, chat, id)
+	m.done(OpRevoke, err)
+
+	return rid, at, err
+}
+
+func (m meteredClient) Edit(ctx context.Context, chat types.JID, id, text string) (string, time.Time, error) {
+	eid, at, err := m.client.Edit(ctx, chat, id, text)
+	m.done(OpEdit, err)
+
+	return eid, at, err
 }
 
 func (m meteredClient) RequestHistory(ctx context.Context, anchor *types.MessageInfo, count int) error {
@@ -107,4 +124,13 @@ func (m meteredClient) JoinedGroups(ctx context.Context) ([]*types.GroupInfo, er
 	m.done(OpGroups, err)
 
 	return groups, err
+}
+
+// GroupInfo is reported as a groups request: it is one group request to
+// WhatsApp, and the metric's op values stay fixed.
+func (m meteredClient) GroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error) {
+	info, err := m.client.GroupInfo(ctx, jid)
+	m.done(OpGroups, err)
+
+	return info, err
 }
