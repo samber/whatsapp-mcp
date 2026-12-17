@@ -119,38 +119,6 @@ const HIGHLIGHT_WORDS = 3;
 
   <Features />
   <StoredCards />
-  <section class="notice wrap" aria-labelledby="notice-title">
-    <h2 id="notice-title" class="reveal">
-      Read this before you connect. <span class="soft">It is unofficial.</span>
-    </h2>
-    <ul class="notice-list reveal">
-      <li>
-        It connects as a linked device, like WhatsApp Web, through the unofficial whatsmeow client. It shows in your phone's
-        Linked devices list as "WhatsApp MCP" (QR code) or "Chrome (Linux)" (phone linking code).
-      </li>
-      <li>
-        WhatsApp's terms do not allow unofficial clients: WhatsApp can restrict or ban an account that uses one. Do not
-        link an account you cannot afford to lose.
-      </li>
-      <li>
-        Message content stays in memory only: a chat's messages are dropped 6 hours after the last message was received,
-        sent or fetched in that chat. It is never written to disk or to logs.
-      </li>
-      <li>
-        Per chat, the chat id plus the id, direction and time of the last message are stored on disk until unlink,
-        session death or 180 days of inactivity.
-      </li>
-      <li>
-        Per joined group, its name and member count are stored on disk the same way, and refreshed while you use the
-        service.
-      </li>
-      <li>Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.</li>
-      <li>
-        Sending is not available yet on this hosted service: it reads your chats and sends nothing. The page after pairing
-        offers an optional email waitlist, for one contact when sending opens.
-      </li>
-    </ul>
-  </section>
   <Closing />
   <Faq />
 </Base>
@@ -229,24 +197,6 @@ const HIGHLIGHT_WORDS = 3;
 
   h1 {
     font-size: clamp(2rem, 1.2rem + 2.4vw, 3.1rem);
-  }
-
-  .notice {
-    display: grid;
-    gap: var(--space-4);
-    padding-block: var(--space-6) var(--space-5);
-  }
-
-  .notice h2 {
-    max-width: 30ch;
-  }
-
-  .notice-list {
-    display: grid;
-    gap: var(--space-3);
-    max-width: 60ch;
-    padding-left: 1.2rem;
-    color: var(--muted);
   }
 
   .free {
