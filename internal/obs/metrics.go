@@ -48,6 +48,34 @@ var (
 	phoneRefusals = []string{"rate", "cooldown", "full", labelOther}
 )
 
+// Subscription label values. They are the contract of docs/self-hosting.md.
+const (
+	// SubscriptionKindAll and SubscriptionKindChat tell what a subscription
+	// follows: every chat or one. SubscriptionKindOther is a URI that names neither.
+	SubscriptionKindAll   = "all"
+	SubscriptionKindChat  = "chat"
+	SubscriptionKindOther = labelOther
+	// SubscriptionOK and SubscriptionRefused are how opening a subscription ends.
+	SubscriptionOK      = "ok"
+	SubscriptionRefused = "refused"
+	// NotificationSent, NotificationFailed and NotificationCoalesced are how a
+	// message that reached a subscribed chat ends: one notification written to a
+	// listener, a write that failed, or a message that rode on a notification
+	// already scheduled for its chat.
+	NotificationSent      = "sent"
+	NotificationFailed    = "failed"
+	NotificationCoalesced = "coalesced"
+)
+
+var (
+	// subscriptionKinds are the kinds a subscription metric tells apart.
+	subscriptionKinds = []string{SubscriptionKindAll, SubscriptionKindChat, SubscriptionKindOther}
+	// subscriptionResults are how opening a subscription ends.
+	subscriptionResults = []string{SubscriptionOK, SubscriptionRefused}
+	// notificationResults are how an update ends.
+	notificationResults = []string{NotificationSent, NotificationFailed, NotificationCoalesced}
+)
+
 // fixed returns v when set holds it, else fallback.
 func fixed(v string, set []string, fallback string) string {
 	if slices.Contains(set, v) {
@@ -76,6 +104,9 @@ type Metrics struct {
 	clientEnded      *prometheus.CounterVec
 	waitlistSignups  prometheus.Counter
 	anchorsStored    prometheus.Gauge
+
+	subscribed    *prometheus.CounterVec
+	subscriptions *prometheus.CounterVec
 
 	reg prometheus.Registerer
 }
@@ -120,6 +151,16 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name:      "anchors_stored",
 			Help:      "Chat anchors stored on disk, all users; refreshed after each anchor write.",
 		}),
+		subscribed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "subscriptions_opened_total",
+			Help:      "Subscriptions opened on subscriptions/listen streams, by kind (all, chat, other) and result (ok, refused).",
+		}, []string{labelKind, labelResult}),
+		subscriptions: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "subscription_notifications_total",
+			Help:      "Messages that reached a user with an open subscription, by result (sent, failed, coalesced).",
+		}, []string{labelResult}),
 		toolCalls: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "tool_calls_total",
@@ -161,7 +202,8 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited,
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
-		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored)
+		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored,
+		m.subscribed, m.subscriptions)
 
 	return m
 }
@@ -242,6 +284,27 @@ func (m *Metrics) PhoneCodeRefused(reason string) {
 	m.phoneRefused.WithLabelValues(fixed(reason, phoneRefusals, labelOther)).Inc()
 }
 
+// Subscribed records one subscription opened, or refused: kind is all, chat or
+// other, result ok or refused; anything else is collapsed.
+func (m *Metrics) Subscribed(kind, result string) {
+	if m == nil {
+		return
+	}
+
+	m.subscribed.WithLabelValues(
+		fixed(kind, subscriptionKinds, labelOther), fixed(result, subscriptionResults, SubscriptionRefused)).Inc()
+}
+
+// SubscriptionNotified records the end of one update: sent, failed or
+// coalesced; anything else is collapsed into failed.
+func (m *Metrics) SubscriptionNotified(result string) {
+	if m == nil {
+		return
+	}
+
+	m.subscriptions.WithLabelValues(fixed(result, notificationResults, NotificationFailed)).Inc()
+}
+
 // WaitlistSignup records one accepted waitlist email.
 func (m *Metrics) WaitlistSignup() {
 	if m == nil {
@@ -268,6 +331,8 @@ type Sources struct {
 	Pairings func() int
 	// AnchorsDropped counts the invalid chat anchors refused since start.
 	AnchorsDropped func() uint64
+	// Subscriptions is the number of subscriptions open.
+	Subscriptions func() int
 }
 
 // WatchRuntime registers the metrics read from src at scrape time. It panics
@@ -289,6 +354,13 @@ func (m *Metrics) WatchRuntime(src Sources) {
 			Namespace: namespace, Name: "pairings_in_progress",
 			Help: "Pairings in progress: pages open, not yet claimed or expired.",
 		}, func() float64 { return float64(src.Pairings()) }))
+	}
+
+	if src.Subscriptions != nil {
+		m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Namespace: namespace, Name: "subscriptions_active",
+			Help: "Subscriptions open: each keeps its user's WhatsApp session connected.",
+		}, func() float64 { return float64(src.Subscriptions()) }))
 	}
 
 	if src.AnchorsDropped != nil {

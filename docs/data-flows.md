@@ -176,12 +176,35 @@ Limits and timers:
 
 | Value              | Default      | Why                                                      |
 | ------------------ | ------------ | -------------------------------------------------------- |
-| Live sessions      | 200          | Each holds a socket and up to 2 MiB of buffered text     |
+| Live sessions      | 1000         | Each holds a socket and up to 2 MiB of buffered text     |
 | Idle timeout       | 30 minutes   | Frees sockets; a reconnect costs one handshake           |
 | Idle sweep         | every minute | A session lives at most one minute past its idle timeout |
 | Phone request slot | 1 per user   | Requests to the phone go one at a time per user          |
 
 An idle disconnect **drops the user's message buffer**. The next call reconnects with an empty buffer and fills it again from the phone.
+
+A user with an open subscription (next section) is never idle: the sweep skips them and the capacity eviction never picks them, so their session stays connected until the last subscription ends. When the session ends for another reason (death, unlink, replacement by another connection, shutdown), the subscriptions end with it and their streams close, so the clients reopen them.
+
+### Subscriptions
+
+An MCP client can wait for new messages instead of polling. It opens a `subscriptions/listen` stream (protocol 2026-07-28) naming one or both resources: `whatsapp://chats` (every chat) and `whatsapp://chats/{chat}` (one chat, `@` written `%40`). The server answers with one `notifications/resources/updated` per resource each time a message **from someone else** arrives in a followed chat; the user's own messages do not notify. The update carries the resource URI only, never message text. On `whatsapp://chats` it also names the chat in `_meta`, and the client then calls `read_chat`.
+
+```mermaid
+sequenceDiagram
+    participant C as MCP client
+    participant S as Server
+    participant W as WhatsApp session
+    C->>S: subscriptions/listen {resourceSubscriptions: [whatsapp://chats]}
+    S->>S: read permission, rate limit, cap of 50 per account
+    S->>W: Watch: connect if needed, no idle disconnect
+    S-->>C: acknowledged, stream stays open
+    W->>S: message from someone else in chat X
+    S->>S: gather updates of chat X for 1 s
+    S-->>C: resources/updated {uri, _meta: chat X}
+    C->>S: tools/call read_chat {chat X}
+```
+
+Only the caller's own listeners are notified: the registry is keyed by the user of the bearer token. The legacy `resources/subscribe` method is refused, since a stateless server cannot hold it. The server logs a subscription's resource URI as `[redacted]`: it holds a chat id.
 
 ## 5. Inbound messages
 
@@ -498,12 +521,12 @@ flowchart LR
     rd["Reads"] -. "do not extend it" .-> w1
 ```
 
-| Cap                     | Value | Reason                                      |
-| ----------------------- | ----- | ------------------------------------------- |
-| Messages per user       | 2000  | A busy day of chats                         |
-| Bytes per user          | 2 MiB | 200 sessions at 2 MiB is 400 MiB worst case |
-| Chat summaries per user | 500   | Shared with the anchor table                |
-| Live sessions           | 200   | Memory and sockets                          |
+| Cap                     | Value | Reason                                     |
+| ----------------------- | ----- | ------------------------------------------ |
+| Messages per user       | 2000  | A busy day of chats                        |
+| Bytes per user          | 2 MiB | 1000 sessions at 2 MiB is 2 GiB worst case |
+| Chat summaries per user | 500   | Shared with the anchor table               |
+| Live sessions           | 1000  | Memory and sockets                         |
 
 ### Other in-memory state
 

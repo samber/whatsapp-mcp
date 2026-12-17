@@ -32,7 +32,8 @@
   - `anchors.go`: atomic, never-regressing anchor upsert. `user_clients.scopes` (per user and OAuth client): space-separated `read` `write`, empty until the permission page; migration 006 moved the old user-wide `users.scopes` onto each client holding a token. `DeleteUserIfAbandoned` deletes a user whose last client ended, in one transaction with the check that no other client holds a live token or paired in the last 15 minutes (`pairingGrace`).
   - `Open` refuses database recording migration this binary does not embed (`ErrUnknownMigration`); never delete such file.
 - `internal/wa`: seam between tools and whatsmeow. Tools see `Session`, `Provider`, sentinel errors only.
-  - `manager.go`: one live client per user, lazy connect, idle disconnect (30 min), cap 200 live sessions, session death handling, unlink. `UnlinkIfAbandoned` unlinks only when no other MCP client keeps the user.
+  - `manager.go`: one live client per user, lazy connect, idle disconnect (30 min, skipped for a user with a `Watch`), cap 1000 live sessions, session death handling, unlink. `UnlinkIfAbandoned` unlinks only when no other MCP client keeps the user.
+  - `watch.go`: `Manager.Watch` opens one subscription of a user (connects the session, blocks its idle disconnect and capacity eviction). `OnActivity` gets each incoming message (not `from_me`) of a watched user, on the event goroutine: it must not block. A watch ends (`Done`) on death, unlink, replacement, shutdown.
   - `client.go`: builds every client through encrypting wrapper; keeps `EnableDecryptedEventBuffer` and `UseRetryMessageStore` off.
   - `anchors.go`: dirty anchors in RAM, one batched write at most every 3 minutes (`anchorFlushInterval`).
   - `recipient.go`: phone number and JID parsing. `groupmembers.go`: `GroupMembers` (one `GetGroupInfo` request, numbers from participant or LID map, nothing stored; `GroupMember` prints `[redacted]`). `logadapter.go`: whatsmeow logs to slog, text hidden above debug.
@@ -40,7 +41,8 @@
   - `noreceipts_test.go`: AST gate (Conventions).
 - `internal/waauth`: pairing upstream behind `mcpauth`: warning page, then QR or phone-number code, permission page (`permission.go`: Read only, or Read and write when `CanWrite` allows, plus the waitlist form), sign-in keyed by paired account JID. The claim saves the chosen scopes for the pairing client only; a second client pairing the same phone replaces the device (one user, keyed by account JID) and keeps the first client's scopes. Pairing slot lives 10 minutes (`slotTTL`). Routes under `/oauth/whatsapp/`.
   - Refusals tied to a known slot (expired, busy, too many starts, start failed) show a button to `Pending.AuthorizeURL()`, which replays the client's authorize request. Pages for an unknown browser or step offer no button (`withRetry`).
-- `internal/tools`: MCP server and 10 tools. Every tool needs the calling client's `read` scope, or `write` when it writes, read by `(user, client of the bearer token)`; only `connection_status` and `unlink` are `Unscoped`. A client with no scope is refused (`scopeGate`). Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `groupmembers.go` (`list_group_members`), `status.go` (`connection_status`, `unlink`), `send.go` (`send_messages`, plus `sendBatch`, the runner every write tool shares), `revoke.go` (`revoke_messages`, `edit_messages`); `writeaccess.go` decides per account whether the write tools (`writeTools`) are listed and allowed.
+- `internal/tools`: MCP server, 10 tools and the subscription resources (`subscribe.go`).
+  - `subscribe.go`: resources `whatsapp://chats` and `whatsapp://chats/{chat}` (signal only, never message text). Served through `subscriptions/listen`; `resources/subscribe` refused (stateless server). Per-user registry (cap 50), notifications through `ServerSession.NotifyResourceUpdated` so no other user's session is reached (never `Server.ResourceUpdated`, it broadcasts by URI). One update per chat per second (`defaultNotifyDelay`). A watch ending cancels its stream. SDK logger redacts the `uri` attribute (chat id). Every tool needs the calling client's `read` scope, or `write` when it writes, read by `(user, client of the bearer token)`; only `connection_status` and `unlink` are `Unscoped`. A client with no scope is refused (`scopeGate`). Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `groupmembers.go` (`list_group_members`), `status.go` (`connection_status`, `unlink`), `send.go` (`send_messages`, plus `sendBatch`, the runner every write tool shares), `revoke.go` (`revoke_messages`, `edit_messages`); `writeaccess.go` decides per account whether the write tools (`writeTools`) are listed and allowed.
 - `internal/web`: HTTP mux: `/mcp` on every method (bearer challenge), OAuth routes, `GET /` redirect to `--site-url`, `GET /.well-known/openai-apps-challenge` only with `--openai-apps-challenge`, metrics basic auth. Renders no page.
 - `plugin/claude/`: Claude directory plugin bundle: `.claude-plugin/plugin.json`, `.mcp.json`, `README.md`.
   - MCP server only; no `LICENSE` or icon file of its own (`"license": "MIT"` in `plugin.json`).
@@ -105,6 +107,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - **Retention buffer**: `internal/msgbuf`. Chat's messages expire together `MESSAGE_RETENTION` after chat's last add (received, sent or fetched). Reads do not extend it.
 - **Session death**: logout from phone or permanent ban. Deletes user's rows and device, revokes OAuth grant; tools answer "pair again". **Temporary ban** keeps session.
 - **Unlink**: `unlink` tool. Logs device out, deletes user's rows, anchors, buffer. Also runs when the last MCP client of a user disconnects.
+- **Subscription**: MCP `subscriptions/listen` stream naming `whatsapp://chats` (every chat) or `whatsapp://chats/{chat}`. Server notifies when a message from someone else arrives; client then calls `read_chat`. Keeps the user's session connected (no idle disconnect) while open; max 50 per user.
 - **MCP client**: one OAuth client (Claude, ChatGPT...) of a user. Many clients share one user and one linked device; each has its own scopes (`user_clients`).
 - **Client disconnect**: client's last live token gone (revoke, refresh reuse, expiry). Deletes its scopes. Unlinks the user only if no other client holds a live token or paired in the last 15 minutes.
 - **Read-only mode**: `READ_ONLY=true`. Write tools (`send_messages`, `revoke_messages`, `edit_messages`) unregistered, or listed per account when **`READ_ONLY_ALLOWLIST`** names its number. `connection_status` returns `writes_enabled`.
@@ -158,6 +161,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 
 ### Logging
 
+- go-sdk logs each subscribed resource URI (it holds a chat id): the SDK logger redacts it (`sdkLogger`, `TestSubscribe_LogsNeverHoldTheChatID`). Never log a subscription URI.
 - Never log message text, chat or contact names, JIDs (user's own included), phone numbers, message ids, tool arguments or results, QR payloads, pairing codes, allowlist entries, email addresses.
 - Log internal user id only. Log errors with `logerr.Type(err)`: whatsmeow error text can carry JIDs.
 - whatsmeow lines above debug keep only module and level. Debug passes them verbatim: local troubleshooting only, `serve` warns.
@@ -181,6 +185,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 ### Metrics
 
 - Labels carry fixed values only: never user, chat, client id, JID (`TestMetrics_NoUserLabels`, `TestMetrics_MsgbufNoLabels`).
+- Subscriptions: `subscriptions_active` gauge, `subscriptions_opened_total{kind,result}`, `subscription_notifications_total{result}`.
 - `msgbuf_*` gauges report buffer size in bytes, messages, chats, users, all users together.
 - Keep every metric and label value in sync with metrics table in `docs/self-hosting.md`.
 

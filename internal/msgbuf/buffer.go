@@ -45,8 +45,8 @@ const (
 	// 2 MiB of text.
 	MaxMessagesPerUser = 2000
 
-	// MaxBytesPerUser caps one user's accounted bytes: 200 sessions x 2 MiB =
-	// 400 MiB worst case.
+	// MaxBytesPerUser caps one user's accounted bytes: 1000 sessions x 2 MiB =
+	// 2 GiB worst case.
 	MaxBytesPerUser = 2 << 20
 
 	// MaxChatsPerUser caps one user's chat summaries. The chat anchors table
