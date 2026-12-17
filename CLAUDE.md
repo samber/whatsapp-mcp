@@ -119,6 +119,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 ## Disclosure rule (every public text)
 
 - Apply to every public text: `README.md`, `docs/`, site pages, privacy page, terms, server instructions, tool descriptions.
+  - The home page carries the list across `index.astro`, `StoredCards.astro`, `Closing.astro`, `Faq.astro` and `src/data/site.ts` (`homeSectionFiles` in `disclosure_test.go`). The group-members sentence sits in the FAQ.
 - Apply to Claude plugin too: `plugin/claude/.claude-plugin/plugin.json` description, `plugin/claude/README.md`, Claude connector and plugin directory listings. No OpenAI or ChatGPT plugin text exists.
 - State it is linked device, like WhatsApp Web, via unofficial whatsmeow client.
 - State it is unofficial: WhatsApp terms do not allow unofficial clients, WhatsApp can restrict or ban accounts.

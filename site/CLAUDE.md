@@ -49,7 +49,7 @@ Run `check`, `test`, `build`, `verify` before every commit that touches `site/`.
 
 - Facts on the site must match the code and the spec (`docs/superpowers/specs/2026-12-04-whatsapp-mcp-design.md`): tools (`internal/tools`), what is stored (README, `internal/store`), retention (`internal/msgbuf`, `internal/jobs`).
 - Give no duration for deletion after the device is removed on the phone: say only that it ends the session at the next connection.
-- Every public text keeps the disclosure of the root `CLAUDE.md`; `internal/tools/disclosure_test.go` checks the home, privacy and terms pages, the README and `docs/self-hosting.md`.
+- Every public text keeps the disclosure of the root `CLAUDE.md`; `internal/tools/disclosure_test.go` checks the home, privacy and terms pages, the README and `docs/self-hosting.md`. The home page is checked as `index.astro` plus its section files (`homeSectionFiles`); no "Read this before you connect" notice remains.
 - Example data is fictional. Never the owner's or a real person's data. The only real profile link is the operator's own LinkedIn (`OPERATOR_LINKEDIN`, footer), exempted by name in `check-dist.mjs`; `www.linkedin.com` is on its host allowlist for that link only.
 - Anyone with a WhatsApp account of their own can connect; `/terms` ("Who can use it" and the ban risk) says so.
 - Edit `LEGAL_UPDATED` in `src/data/site.ts` whenever `/privacy` or `/terms` changes.

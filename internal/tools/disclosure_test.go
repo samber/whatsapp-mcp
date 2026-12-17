@@ -59,6 +59,18 @@ var forbiddenPhrases = []string{
 	"openai plugin",
 }
 
+// homeSectionFiles are read together with the home page: its sections and the
+// constants they render hold part of the disclosure, so index.astro alone does
+// not carry the full list.
+var homeSectionFiles = map[string][]string{
+	"../../site/src/pages/index.astro": {
+		"../../site/src/components/StoredCards.astro",
+		"../../site/src/components/Closing.astro",
+		"../../site/src/components/Faq.astro",
+		"../../site/src/data/site.ts",
+	},
+}
+
 var whitespaceRun = regexp.MustCompile(`\s+`)
 
 func readPublicText(t *testing.T, path string) string {
@@ -80,6 +92,9 @@ func TestPublicTextsDisclosure(t *testing.T) {
 			t.Parallel()
 
 			text := readPublicText(t, path)
+			for _, extra := range homeSectionFiles[path] {
+				text += " " + readPublicText(t, extra)
+			}
 
 			for _, want := range disclosurePhrases {
 				if !strings.Contains(text, want) {

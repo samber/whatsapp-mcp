@@ -153,6 +153,11 @@ export const FAQ: readonly FaqEntry[] = [
     answer: `Message content stays in memory only: a chat's messages are dropped ${RETENTION_HOURS} hours after the last message was received, sent or fetched in that chat. It is never written to disk or to logs. A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and size caps bound it. On disk, the server keeps per chat the chat id plus the id, direction and time of the last message, until unlink, session death or ${INACTIVITY_DAYS} days of inactivity, and so are the name and member count of each joined group. WhatsApp\u2019s client library stores contact data and the message ids it needs for decryption.`,
   },
   {
+    question: 'Can it see who is in my groups?',
+    answer:
+      'Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data.',
+  },
+  {
     question: 'Can it send messages for me?',
     answer: `Not yet on the hosted service: it runs read-only, so sending is not available yet. The page after pairing offers an optional email waitlist, used for one contact when sending opens. The software itself has a send tool, which anyone running their own copy can enable: it sends text only, at most ${MAX_SEND_ITEMS} messages per call, ${SEND_SPACING_SECONDS} seconds apart, to your own chats, contacts and groups, with no preview and no undo, and each account may send ${SENDS_PER_HOUR} messages per hour and ${SENDS_PER_DAY} per day.`,
   },
