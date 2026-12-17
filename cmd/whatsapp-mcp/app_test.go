@@ -73,7 +73,7 @@ func (u *stubUpstream) Start(w http.ResponseWriter, r *http.Request, p *mcpauth.
 	return nil
 }
 
-func (u *stubUpstream) Finish(_ http.ResponseWriter, r *http.Request, _ *mcpauth.Pending) (mcpauth.FinishResult, error) {
+func (u *stubUpstream) Finish(_ http.ResponseWriter, r *http.Request, p *mcpauth.Pending) (mcpauth.FinishResult, error) {
 	user, err := u.st.UpsertUser(r.Context(), testJID)
 	if err != nil {
 		return mcpauth.FinishResult{}, err
@@ -81,7 +81,7 @@ func (u *stubUpstream) Finish(_ http.ResponseWriter, r *http.Request, _ *mcpauth
 
 	// The user chose Read and write on the permission page, which this stub
 	// replaces; the server's own rules still decide what may be sent.
-	if err := u.st.SetScopes(r.Context(), user.ID, []string{store.ScopeRead, store.ScopeWrite}); err != nil {
+	if err := u.st.SetScopes(r.Context(), user.ID, p.ClientID(), []string{store.ScopeRead, store.ScopeWrite}); err != nil {
 		return mcpauth.FinishResult{}, err
 	}
 

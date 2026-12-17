@@ -420,7 +420,7 @@ func (u *Upstream) resume(w http.ResponseWriter, r *http.Request, s *slot, pages
 // closeSlot leave it alone, and claim alone logs it out if it fails.
 func (u *Upstream) claim(ctx context.Context, s *slot) (string, error) {
 	u.mu.Lock()
-	c, jid, scopes := s.client, s.jid, s.scopes
+	c, jid, clientID, scopes := s.client, s.jid, s.clientID, s.scopes
 	s.client = nil
 	u.mu.Unlock()
 
@@ -428,7 +428,7 @@ func (u *Upstream) claim(ctx context.Context, s *slot) (string, error) {
 		return "", errNotPaired
 	}
 
-	userID, err := u.claimDevice(ctx, c, jid, scopes)
+	userID, err := u.claimDevice(ctx, c, jid, clientID, scopes)
 	if err != nil {
 		// No stray device: the account keeps the device it had.
 		endClient(ctx, c, true, u.log)
@@ -441,7 +441,7 @@ func (u *Upstream) claim(ctx context.Context, s *slot) (string, error) {
 // claimDevice runs the claim of device jid by c under the account's lock:
 // two pairings of one account never interleave, so the stored device, the
 // adopted session and the deleted device always agree.
-func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.JID, scopes []string) (string, error) {
+func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.JID, clientID string, scopes []string) (string, error) {
 	if u.users == nil {
 		return "", errNotPaired
 	}
@@ -456,19 +456,28 @@ func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.J
 		return "", fmt.Errorf("waauth: store user: %w", err)
 	}
 
-	// The chosen scopes replace the earlier ones for good only once the claim
-	// succeeds: a failed claim puts them back.
-	prevScopes, err := u.users.Scopes(ctx, user.ID)
+	// The chosen scopes replace this client's earlier ones for good only once
+	// the claim succeeds: a failed claim puts them back. Other clients of the
+	// account keep their own choice.
+	prevScopes, err := u.users.Scopes(ctx, user.ID, clientID)
 	if err != nil {
 		return "", fmt.Errorf("waauth: read scopes: %w", err)
 	}
 
-	if err := u.users.SetScopes(ctx, user.ID, scopes); err != nil {
+	if err := u.users.SetScopes(ctx, user.ID, clientID, scopes); err != nil {
 		return "", fmt.Errorf("waauth: store scopes: %w", err)
 	}
 
 	restoreScopes := func() {
-		if rerr := u.users.SetScopes(ctx, user.ID, prevScopes); rerr != nil {
+		// A client with no earlier choice had no row: a failed claim leaves none.
+		var rerr error
+		if len(prevScopes) == 0 {
+			rerr = u.users.DeleteClientScopes(ctx, user.ID, clientID)
+		} else {
+			rerr = u.users.SetScopes(ctx, user.ID, clientID, prevScopes)
+		}
+
+		if rerr != nil {
 			u.log.ErrorContext(ctx, "waauth: restore previous scopes failed",
 				slog.String("user_id", user.ID), slog.String("error_type", logerr.Type(rerr)))
 		}

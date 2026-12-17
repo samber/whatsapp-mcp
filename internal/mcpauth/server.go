@@ -91,6 +91,7 @@ func New(cfg Config, st *Store, up Upstream) (*Server, error) {
 	}
 
 	st.SetScope(cfg.Scope)
+	st.SetGrantEnded(cfg.OnGrantEnded)
 
 	pages, err := parsePages(cfg.PageTemplates)
 	if err != nil {

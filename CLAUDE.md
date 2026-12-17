@@ -14,6 +14,7 @@
   - `serve.go`: wiring (`authConfig`, scope `whatsapp`, consent sentence per read-only state). `sessions.go`: buffer, session manager, pairing upstream. `metrics.go`: session and pairing hooks.
   - `rekey.go`: re-encrypts six sealed whatsmeow columns under active key, offline, one transaction. `lockDatabase` takes exclusive `flock` beside database; `serve` and `rekey` refuse while other holds it. `lock_other.go` refuses both where `flock` missing.
   - `disconnect`: deletes user's rows, logs device out, deletes device rows. Prints internal user id only, never number or JID typed.
+  - `grantended.go`: `OnGrantEnded` hook: deletes the ended client's scopes, then `UnlinkIfAbandoned`; counts `client_disconnects_total`.
   - `shutdown.go`: stop within `shutdownTimeout` (1 minute): drain requests, stop jobs, flush chat anchors, disconnect sessions (no logout), flush again, close store last. Second signal exits at once.
   - `version.go`: `main.version` stamped by `make build` (`git describe`); empty falls back to build info, then `dev`.
   - `TestConformanceWA` runs shared `mcpauth` suite against this wiring. `TestMain` (`sqlite_test.go`) turns SQLite sync off on test connections.
@@ -23,23 +24,23 @@
 - `internal/jobs`: per-minute `last_seen_at` flush; hourly expired `mcpauth` rows and orphan whatsmeow devices; daily purge of users inactive 180 days (rows first, then device logout) and unused clients.
 - `internal/limits`: per-user read and write token buckets (burst = per-minute count), global bucket, per-user write lock. `sendquota.go`: sliding hour and day send quotas (`SendQuota`, `TakeAll`).
 - `internal/logerr`: `Type(err)` names error's innermost type for logs, never its text.
-- `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, `private_key_jwt`, consent, `AppStep` resume, token, revoke, bearer verifier. `Pending.AuthorizeURL()` replays the authorize request (kept identical to clevercloud-mcp). Reference: `internal/mcpauth/README.md`. `conformance/`: shared behavioral suite.
+- `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, `private_key_jwt`, consent, `AppStep` resume, token, revoke, bearer verifier (`UserID`, `ClientID`). `Pending.ClientID()` names the client of a sign-in. `Config.OnGrantEnded` fires when a user's last live token of a client is gone (revoke, refresh reuse, expiry sweep); see its README. `Pending.AuthorizeURL()` replays the authorize request (kept identical to clevercloud-mcp). Reference: `internal/mcpauth/README.md`. `conformance/`: shared behavioral suite.
 - `internal/msgbuf`: in-memory retention buffer, only home of message text and sender names; it also holds chat titles. Per-chat window, per-user caps (`MaxMessagesPerUser` 2000, `MaxBytesPerUser` 2 MiB, `MaxChatsPerUser` 500), sweep every minute.
 - `internal/obs`: Prometheus metrics, namespace `whatsapp_mcp`; `msgbuf.go` registers `msgbuf_*` gauges and counters.
-- `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, `group_names`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
+- `internal/store`: SQLite store, embedded migrations (`users`, `chat_anchors`, `group_names`, `user_clients`, plus `mcpauth` set recorded as `mcpauth/NNN_*.sql`).
   - `whatsmeow.go`: whatsmeow `sqlstore` container on second `*sql.DB` over same file.
-  - `anchors.go`: atomic, never-regressing anchor upsert. `users.scopes`: space-separated `read` `write`, empty until the permission page; migration 004 gave existing users both.
+  - `anchors.go`: atomic, never-regressing anchor upsert. `user_clients.scopes` (per user and OAuth client): space-separated `read` `write`, empty until the permission page; migration 006 moved the old user-wide `users.scopes` onto each client holding a token. `DeleteUserIfAbandoned` deletes a user whose last client ended, in one transaction with the check that no other client holds a live token or paired in the last 15 minutes (`pairingGrace`).
   - `Open` refuses database recording migration this binary does not embed (`ErrUnknownMigration`); never delete such file.
 - `internal/wa`: seam between tools and whatsmeow. Tools see `Session`, `Provider`, sentinel errors only.
-  - `manager.go`: one live client per user, lazy connect, idle disconnect (30 min), cap 200 live sessions, session death handling, unlink.
+  - `manager.go`: one live client per user, lazy connect, idle disconnect (30 min), cap 200 live sessions, session death handling, unlink. `UnlinkIfAbandoned` unlinks only when no other MCP client keeps the user.
   - `client.go`: builds every client through encrypting wrapper; keeps `EnableDecryptedEventBuffer` and `UseRetryMessageStore` off.
   - `anchors.go`: dirty anchors in RAM, one batched write at most every 3 minutes (`anchorFlushInterval`).
   - `recipient.go`: phone number and JID parsing. `groupmembers.go`: `GroupMembers` (one `GetGroupInfo` request, numbers from participant or LID map, nothing stored; `GroupMember` prints `[redacted]`). `logadapter.go`: whatsmeow logs to slog, text hidden above debug.
   - `securestore/`: wrapper sealing six whatsmeow blob columns. `watest/`: fake client for tests.
   - `noreceipts_test.go`: AST gate (Conventions).
-- `internal/waauth`: pairing upstream behind `mcpauth`: warning page, then QR or phone-number code, permission page (`permission.go`: Read only, or Read and write when `CanWrite` allows, plus the waitlist form), sign-in keyed by paired account JID. The claim saves the chosen scopes. Pairing slot lives 10 minutes (`slotTTL`). Routes under `/oauth/whatsapp/`.
+- `internal/waauth`: pairing upstream behind `mcpauth`: warning page, then QR or phone-number code, permission page (`permission.go`: Read only, or Read and write when `CanWrite` allows, plus the waitlist form), sign-in keyed by paired account JID. The claim saves the chosen scopes for the pairing client only; a second client pairing the same phone replaces the device (one user, keyed by account JID) and keeps the first client's scopes. Pairing slot lives 10 minutes (`slotTTL`). Routes under `/oauth/whatsapp/`.
   - Refusals tied to a known slot (expired, busy, too many starts, start failed) show a button to `Pending.AuthorizeURL()`, which replays the client's authorize request. Pages for an unknown browser or step offer no button (`withRetry`).
-- `internal/tools`: MCP server and 10 tools. Every tool needs the user's `read` scope, or `write` when it writes; only `connection_status` and `unlink` are `Unscoped`. A user with no scope is refused (`scopeGate`). Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `groupmembers.go` (`list_group_members`), `status.go` (`connection_status`, `unlink`), `send.go` (`send_messages`, plus `sendBatch`, the runner every write tool shares), `revoke.go` (`revoke_messages`, `edit_messages`); `writeaccess.go` decides per account whether the write tools (`writeTools`) are listed and allowed.
+- `internal/tools`: MCP server and 10 tools. Every tool needs the calling client's `read` scope, or `write` when it writes, read by `(user, client of the bearer token)`; only `connection_status` and `unlink` are `Unscoped`. A client with no scope is refused (`scopeGate`). Middleware and `Access` in `registry.go`; `chats.go`, `contacts.go`, `groupmembers.go` (`list_group_members`), `status.go` (`connection_status`, `unlink`), `send.go` (`send_messages`, plus `sendBatch`, the runner every write tool shares), `revoke.go` (`revoke_messages`, `edit_messages`); `writeaccess.go` decides per account whether the write tools (`writeTools`) are listed and allowed.
 - `internal/web`: HTTP mux: `/mcp` on every method (bearer challenge), OAuth routes, `GET /` redirect to `--site-url`, `GET /.well-known/openai-apps-challenge` only with `--openai-apps-challenge`, metrics basic auth. Renders no page.
 - `plugin/claude/`: Claude directory plugin bundle: `.claude-plugin/plugin.json`, `.mcp.json`, `README.md`.
   - MCP server only; no `LICENSE` or icon file of its own (`"license": "MIT"` in `plugin.json`).
@@ -103,7 +104,9 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - **`MayBeStale` / `Incomplete`**: `read_chat` page flags. Stale: no newer message confirmed this session. Incomplete: phone did not answer in time.
 - **Retention buffer**: `internal/msgbuf`. Chat's messages expire together `MESSAGE_RETENTION` after chat's last add (received, sent or fetched). Reads do not extend it.
 - **Session death**: logout from phone or permanent ban. Deletes user's rows and device, revokes OAuth grant; tools answer "pair again". **Temporary ban** keeps session.
-- **Unlink**: `unlink` tool. Logs device out, deletes user's rows, anchors, buffer.
+- **Unlink**: `unlink` tool. Logs device out, deletes user's rows, anchors, buffer. Also runs when the last MCP client of a user disconnects.
+- **MCP client**: one OAuth client (Claude, ChatGPT...) of a user. Many clients share one user and one linked device; each has its own scopes (`user_clients`).
+- **Client disconnect**: client's last live token gone (revoke, refresh reuse, expiry). Deletes its scopes. Unlinks the user only if no other client holds a live token or paired in the last 15 minutes.
 - **Read-only mode**: `READ_ONLY=true`. Write tools (`send_messages`, `revoke_messages`, `edit_messages`) unregistered, or listed per account when **`READ_ONLY_ALLOWLIST`** names its number. `connection_status` returns `writes_enabled`.
 - **`ref`**: client-chosen idempotency key of send item; repeat within 6 hours returns `duplicate`, never sends twice.
 - **Upstream**: app's sign-in behind `mcpauth` (`Start`, `Finish`); here `internal/waauth`.
@@ -122,6 +125,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
   - Active chat keeps recent messages while active, bounded by per-user count and size caps.
   - Never write per-message age cap: no "at most 6 hours", no "24 hours" (`TestPublicTextsDisclosure`).
 - State per chat, chat id plus id, direction, time of last message stored on disk until unlink, session death, or 180 days inactivity.
+- State data is also deleted when the last MCP client of the account disconnects (`TestPublicTextsDisclosure` pins the older phrase, keep it).
 - State per joined group, name plus member count stored on disk the same way (table `group_names`, refreshed while the user lists chats). Never claim chat rows hold no names without that exception.
 - State whatsmeow also stores contact data and message ids it needs for decryption.
 - State "Group member lists (names and phone numbers) are read from WhatsApp when asked; the server keeps no member list, but the WhatsApp client library stores the id-to-number mappings of members with its other contact data." in every full-list text (`groupMembersPhrase`, `TestPublicTextsDisclosure`; plugin README too, not its description).

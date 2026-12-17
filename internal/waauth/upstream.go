@@ -123,8 +123,9 @@ var (
 // userStore is what a claim needs from the store; *store.Store implements it.
 type userStore interface {
 	UpsertUser(ctx context.Context, waJID string) (store.User, error)
-	Scopes(ctx context.Context, userID string) ([]string, error)
-	SetScopes(ctx context.Context, userID string, scopes []string) error
+	Scopes(ctx context.Context, userID, clientID string) ([]string, error)
+	SetScopes(ctx context.Context, userID, clientID string, scopes []string) error
+	DeleteClientScopes(ctx context.Context, userID, clientID string) error
 	SetDevice(ctx context.Context, userID, deviceJID string) (string, error)
 	CompareAndSetDevice(ctx context.Context, userID, expected, device string) (bool, error)
 	DeleteDevice(ctx context.Context, deviceJID string) error
@@ -199,6 +200,9 @@ type slot struct {
 	cancel context.CancelFunc
 	// jid is the paired device, set in statePaired.
 	jid types.JID
+	// clientID is the MCP client whose sign-in this step serves; what the
+	// user chose below is saved for that client only.
+	clientID string
 	// scopes are what the user chose on the permission page; saved with the
 	// claim.
 	scopes []string
@@ -340,7 +344,7 @@ func (u *Upstream) Finish(w http.ResponseWriter, r *http.Request, p *mcpauth.Pen
 		return mcpauth.FinishResult{}, errKindNotSupported
 	}
 
-	s, err := u.openSlot(p.ID, p.AuthorizeURL())
+	s, err := u.openSlot(p.ID, p.AuthorizeURL(), p.ClientID())
 	if err != nil {
 		u.log.WarnContext(r.Context(), "waauth: pairing step refused", slog.String("reason", "too_many_steps"))
 		w.Header().Set("Retry-After", retryAfterSeconds(capRetryAfter))
@@ -356,7 +360,7 @@ func (u *Upstream) Finish(w http.ResponseWriter, r *http.Request, p *mcpauth.Pen
 }
 
 // openSlot creates the step of pending sign-in id.
-func (u *Upstream) openSlot(id, retryURL string) (*slot, error) {
+func (u *Upstream) openSlot(id, retryURL, clientID string) (*slot, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
@@ -367,6 +371,7 @@ func (u *Upstream) openSlot(id, retryURL string) (*slot, error) {
 	s := &slot{
 		id: id, tag: rand.Text(), secret: rand.Text(), csrf: rand.Text(),
 		deadline: u.now().Add(slotTTL), state: stateWarning, retryURL: retryURL,
+		clientID: clientID,
 	}
 	u.slots[id] = s
 

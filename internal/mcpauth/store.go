@@ -38,6 +38,9 @@ type Store struct {
 	db    *sql.DB
 	now   func() time.Time
 	scope string
+	// grantEnded is told when a user's last live token of a client is gone;
+	// nil tells nobody (SetGrantEnded).
+	grantEnded GrantEndedFunc
 }
 
 // OpenStore wraps the app's database; a nil now selects time.Now. The tables
@@ -211,6 +214,17 @@ func (s *Store) DeleteExpired(ctx context.Context, now time.Time) (int, error) {
 	// database as query text, and now comes from a parameter.
 	conn := s.db
 
+	// Pairs owning an expiring token are read before the rows go, and told to
+	// the hook after, once it is known none of them holds a live token left.
+	var expiring []userClient
+
+	if s.grantEnded != nil {
+		var err error
+		if expiring, err = s.expiringPairs(ctx, conn, now.Unix()); err != nil {
+			return 0, err
+		}
+	}
+
 	// One literal statement per table, so static analysers see that no input
 	// reaches the query text.
 	for _, q := range []struct{ table, query string }{
@@ -229,6 +243,10 @@ func (s *Store) DeleteExpired(ctx context.Context, now time.Time) (int, error) {
 		}
 
 		total += n
+	}
+
+	for _, p := range expiring {
+		s.fireIfEnded(ctx, p)
 	}
 
 	return total, nil

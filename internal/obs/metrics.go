@@ -41,6 +41,9 @@ var (
 	// undecryptableKinds are the kinds of unreadable message (wa.UndecryptableFailed,
 	// wa.UndecryptableUnavailable).
 	undecryptableKinds = []string{"undecryptable", "unavailable", labelOther}
+	// clientEnds are what the end of an MCP client's last token did to its
+	// user: kept it (another client holds it), unlinked it, or failed.
+	clientEnds = []string{"kept", "unlinked", "error", labelOther}
 	// phoneRefusals are why a linking-code request was refused.
 	phoneRefusals = []string{"rate", "cooldown", "full", labelOther}
 )
@@ -70,6 +73,7 @@ type Metrics struct {
 	sessionDeaths    *prometheus.CounterVec
 	phoneRefused     *prometheus.CounterVec
 	undecryptable    *prometheus.CounterVec
+	clientEnded      *prometheus.CounterVec
 	waitlistSignups  prometheus.Counter
 	anchorsStored    prometheus.Gauge
 
@@ -101,6 +105,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name:      "undecryptable_messages_total",
 			Help:      "Messages that reached a session unreadable and are lost to it, by kind (undecryptable, unavailable).",
 		}, []string{labelKind}),
+		clientEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "client_disconnects_total",
+			Help:      "MCP clients that lost their last token (revoked, reused or expired), by result (kept, unlinked, error).",
+		}, []string{labelResult}),
 		waitlistSignups: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "waitlist_signups_total",
@@ -152,7 +161,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited,
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
-		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.waitlistSignups, m.anchorsStored)
+		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored)
 
 	return m
 }
@@ -212,6 +221,16 @@ func (m *Metrics) Undecryptable(kind string) {
 	}
 
 	m.undecryptable.WithLabelValues(fixed(kind, undecryptableKinds, labelOther)).Inc()
+}
+
+// ClientEnded records one MCP client that lost its last token, by what it
+// did to its user: result is kept, unlinked or error.
+func (m *Metrics) ClientEnded(result string) {
+	if m == nil {
+		return
+	}
+
+	m.clientEnded.WithLabelValues(fixed(result, clientEnds, labelOther)).Inc()
 }
 
 // PhoneCodeRefused records one refused linking-code request.

@@ -57,6 +57,8 @@ const (
 	// where it echoes mcpauth.UserID.
 	mcpPath      = "/mcp"
 	headerUserID = "X-User-ID"
+	// headerClientID carries the client id the verifier put in the context.
+	headerClientID = "X-Client-ID"
 	// flowRefreshTTL is a product's refresh token lifetime.
 	flowRefreshTTL = 180 * 24 * time.Hour
 )
@@ -225,6 +227,10 @@ func protectedResource(as *mcpauth.Server) http.Handler {
 	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := mcpauth.UserID(r.Context()); ok {
 			w.Header().Set(headerUserID, id)
+		}
+
+		if id, ok := mcpauth.ClientID(r.Context()); ok {
+			w.Header().Set(headerClientID, id)
 		}
 
 		w.WriteHeader(http.StatusOK)

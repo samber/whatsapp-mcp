@@ -2,6 +2,7 @@ package mcpauth
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -70,6 +71,26 @@ func (s *Store) UserClients(ctx context.Context, userID string) ([]UserClient, e
 	}
 
 	return out, nil
+}
+
+// HoldsLiveTokenTx reports, inside the caller's transaction, whether userID
+// holds a live access or refresh token of a client other than exceptClientID,
+// read as UserClients reads them. An app runs it before it deletes a user, in
+// the transaction that deletes them, so a client that signs in between the
+// check and the delete is never wiped.
+func (s *Store) HoldsLiveTokenTx(ctx context.Context, tx *sql.Tx, userID, exceptClientID string) (bool, error) {
+	var live bool
+
+	err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM auth_tokens
+			WHERE user_id = ? AND client_id <> ? AND kind IN (?, ?) AND active = 1 AND expires_at >= ?)`,
+		userID, exceptClientID, kindAccess, kindRefresh, s.now().Unix()).Scan(&live)
+	if err != nil {
+		return false, fmt.Errorf("mcpauth: live token check: %w", err)
+	}
+
+	return live, nil
 }
 
 // RevokeUserClient deletes every token row binding userID to clientID, codes

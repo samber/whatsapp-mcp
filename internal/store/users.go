@@ -343,6 +343,7 @@ func (s *Store) forgetTouch(id string) {
 var deleteUserChildren = []string{
 	`DELETE FROM chat_anchors WHERE user_id = ?`,
 	`DELETE FROM group_names WHERE user_id = ?`,
+	`DELETE FROM user_clients WHERE user_id = ?`,
 }
 
 // DeleteUser removes a user with every token the
@@ -489,11 +490,20 @@ const (
 // ErrUnknownScope refuses a scope other than ScopeRead and ScopeWrite.
 var ErrUnknownScope = errors.New("store: unknown scope")
 
-// SetScopes records what the user allowed, replacing any earlier choice. Each
-// scope must be ScopeRead or ScopeWrite; duplicates collapse and the order is
-// fixed. An empty list allows nothing. It returns ErrNotFound for an unknown
-// id and ErrUnknownScope for any other scope.
-func (s *Store) SetScopes(ctx context.Context, userID string, scopes []string) error {
+// ErrEmptyClient refuses to store scopes for no client: every token the
+// server issues names its client.
+var ErrEmptyClient = errors.New("store: empty client id")
+
+// SetScopes records what the user allowed the MCP client clientID, replacing
+// that client's earlier choice and no other client's. Each scope must be
+// ScopeRead or ScopeWrite; duplicates collapse and the order is fixed. An
+// empty list allows nothing. It returns ErrNotFound for an unknown user id,
+// ErrUnknownScope for any other scope and ErrEmptyClient for no client id.
+func (s *Store) SetScopes(ctx context.Context, userID, clientID string, scopes []string) error {
+	if clientID == "" {
+		return ErrEmptyClient
+	}
+
 	var read, write bool
 
 	for _, sc := range scopes {
@@ -516,7 +526,15 @@ func (s *Store) SetScopes(ctx context.Context, userID string, scopes []string) e
 		kept = append(kept, ScopeWrite)
 	}
 
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET scopes = ? WHERE id = ?`, strings.Join(kept, scopeSeparator), userID)
+	// The SELECT yields no row for an unknown user, so nothing is inserted and
+	// no row is affected: that is how an unknown user id is told apart.
+	now := s.now().Unix()
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO user_clients (user_id, client_id, scopes, created_at, updated_at)
+		SELECT id, ?, ?, ?, ? FROM users WHERE id = ?
+		ON CONFLICT (user_id, client_id) DO UPDATE SET scopes = excluded.scopes, updated_at = excluded.updated_at`,
+		clientID, strings.Join(kept, scopeSeparator), now, now, userID)
 	if err != nil {
 		return fmt.Errorf("store: set scopes: %w", err)
 	}
@@ -533,12 +551,15 @@ func (s *Store) SetScopes(ctx context.Context, userID string, scopes []string) e
 	return nil
 }
 
-// Scopes returns what the user allowed (see SetScopes): nil until the choice
-// is saved. It returns ErrNotFound for an unknown id.
-func (s *Store) Scopes(ctx context.Context, userID string) ([]string, error) {
+// Scopes returns what the user allowed the client (see SetScopes): nil for a
+// client with no saved choice. It returns ErrNotFound for an unknown user id.
+func (s *Store) Scopes(ctx context.Context, userID, clientID string) ([]string, error) {
 	var raw string
 
-	err := s.db.QueryRowContext(ctx, `SELECT scopes FROM users WHERE id = ?`, userID).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT coalesce(c.scopes, '') FROM users u
+		LEFT JOIN user_clients c ON c.user_id = u.id AND c.client_id = ?
+		WHERE u.id = ?`, clientID, userID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -548,4 +569,85 @@ func (s *Store) Scopes(ctx context.Context, userID string) ([]string, error) {
 	}
 
 	return strings.Fields(raw), nil
+}
+
+// DeleteClientScopes removes what the user allowed the client. Deleting
+// nothing is not an error.
+func (s *Store) DeleteClientScopes(ctx context.Context, userID, clientID string) error {
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM user_clients WHERE user_id = ? AND client_id = ?`, userID, clientID); err != nil {
+		return fmt.Errorf("store: delete client scopes: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteUserIfAbandoned deletes the user like DeleteUser, but only while no
+// client other than exceptClientID keeps them linked, and reports whether it
+// did, with the deleted user's device JID (empty when nothing was deleted or
+// none was linked). Another client keeps the user linked while it holds a live
+// token, or paired less than grace ago and has not exchanged its code yet:
+// the grace stops the end of the last client from unlinking a phone another
+// client has just paired. The check and the delete run in one immediate
+// transaction, so a client that pairs in between is never wiped.
+func (s *Store) DeleteUserIfAbandoned(ctx context.Context, userID, exceptClientID string, grace time.Duration) (deleted bool, deviceJID string, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, "", fmt.Errorf("store: delete abandoned user: begin: %w", err)
+	}
+	defer func() {
+		if err != nil || !deleted {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+
+	var device sql.NullString
+
+	err = tx.QueryRowContext(ctx, `SELECT device_jid FROM users WHERE id = ?`, userID).Scan(&device)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, "", nil
+	}
+
+	if err != nil {
+		return false, "", fmt.Errorf("store: delete abandoned user: %w", err)
+	}
+
+	live, err := s.auth.HoldsLiveTokenTx(ctx, tx, userID, exceptClientID)
+	if err != nil {
+		return false, "", fmt.Errorf("store: delete abandoned user: %w", err)
+	}
+
+	if live {
+		return false, "", nil
+	}
+
+	var pairing bool
+
+	err = tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM user_clients WHERE user_id = ? AND client_id <> ? AND updated_at > ?)`,
+		userID, exceptClientID, s.now().Add(-grace).Unix()).Scan(&pairing)
+	if err != nil {
+		return false, "", fmt.Errorf("store: delete abandoned user: %w", err)
+	}
+
+	if pairing {
+		return false, "", nil
+	}
+
+	if err := s.deleteChildRows(ctx, tx, userID); err != nil {
+		return false, "", err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID); err != nil {
+		return false, "", fmt.Errorf("store: delete abandoned user: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, "", fmt.Errorf("store: delete abandoned user: commit: %w", err)
+	}
+
+	s.forgetTouch(userID)
+
+	return true, device.String, nil
 }

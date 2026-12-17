@@ -453,16 +453,29 @@ func (f *fakeToucher) ids() []string {
 // mcpauth.UserID reads; the package does not export it.
 const mcpauthUserIDKey = "mcpauth.user_id"
 
+// mcpauthClientIDKey is the TokenInfo.Extra key mcpauth.ClientID reads.
+const mcpauthClientIDKey = "mcpauth.client_id"
+
+// testClientID is the OAuth client of every test token but the
+// clientTokenPrefix ones.
+const testClientID = "test-client"
+
+// clientTokenPrefix starts the test tokens of testUserID issued to another
+// client: "client-token:<client id>".
+const clientTokenPrefix = "client-token:"
+
 // userTokenPrefix starts the test tokens of other users: "token-for:<user id>".
 const userTokenPrefix = "token-for:"
 
 // fakeVerifier accepts testToken for testUserID and userTokenPrefix tokens for
 // the user they name, with the user id where mcpauth.UserID reads it.
 func fakeVerifier(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
-	userID := testUserID
+	userID, clientID := testUserID, testClientID
 
 	if other, ok := strings.CutPrefix(token, userTokenPrefix); ok && other != "" {
 		userID = other
+	} else if client, ok := strings.CutPrefix(token, clientTokenPrefix); ok && client != "" {
+		clientID = client
 	} else if token != testToken {
 		return nil, fmt.Errorf("%w: unknown token", auth.ErrInvalidToken)
 	}
@@ -471,7 +484,7 @@ func fakeVerifier(_ context.Context, token string, _ *http.Request) (*auth.Token
 		Scopes:     []string{"whatsapp"},
 		Expiration: time.Now().Add(time.Hour),
 		UserID:     userID,
-		Extra:      map[string]any{mcpauthUserIDKey: userID},
+		Extra:      map[string]any{mcpauthUserIDKey: userID, mcpauthClientIDKey: clientID},
 	}, nil
 }
 
@@ -662,6 +675,14 @@ func (h *harness) connectAs(userID string) *mcp.ClientSession {
 	h.t.Helper()
 
 	return h.connectWith("", userTokenPrefix+userID)
+}
+
+// connectAsClient opens a client session of testUserID through the OAuth
+// client clientID.
+func (h *harness) connectAsClient(clientID string) *mcp.ClientSession {
+	h.t.Helper()
+
+	return h.connectWith("", clientTokenPrefix+clientID)
 }
 
 func (h *harness) connectWith(version, token string) *mcp.ClientSession {

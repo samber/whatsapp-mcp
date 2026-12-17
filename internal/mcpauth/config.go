@@ -52,6 +52,10 @@ type Config struct {
 	// Secret signs nobody out while its old value stays listed; new tokens
 	// are always signed with Secret. Each is at least MinSecretBytes.
 	RotatedSecrets [][]byte
+	// OnGrantEnded, when set, is told that a user no longer holds any live
+	// token of a client: the client was revoked, a refresh token was reused,
+	// or the last token expired. See GrantEndedFunc.
+	OnGrantEnded GrantEndedFunc
 	// Logger receives structured logs; nil selects slog.Default.
 	Logger *slog.Logger
 	// Metrics records client-auth, key-set, document and grant outcomes; nil selects a no-op.

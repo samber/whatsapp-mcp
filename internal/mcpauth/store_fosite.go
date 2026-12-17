@@ -701,6 +701,10 @@ func (s *Store) deleteToken(ctx context.Context, kind, signature string) error {
 // deactivate marks inactive every row of the given kinds issued for
 // requestID. A revoked token is never graced: its grace window is cleared.
 func (s *Store) deactivate(ctx context.Context, requestID string, kinds ...string) error {
+	if err := s.noteEnded(ctx, requestID); err != nil {
+		return err
+	}
+
 	for _, kind := range kinds {
 		if _, err := s.conn(ctx).ExecContext(ctx,
 			`UPDATE auth_tokens SET active = 0, grace_until = NULL WHERE request_id = ? AND kind = ?`,

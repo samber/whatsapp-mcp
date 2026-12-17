@@ -20,7 +20,24 @@ import (
 func (h *harness) pairPage() (*conformance.Browser, conformance.Answer, *fakePairing) {
 	h.t.Helper()
 
-	b, page := h.signIn()
+	b := conformance.NewBrowser(h.t, h.srv.URL)
+
+	return h.pairPageIn(b, h.signInWith(b))
+}
+
+// pairPageAs is pairPage for the MCP client clientID.
+func (h *harness) pairPageAs(clientID string) (*conformance.Browser, conformance.Answer, *fakePairing) {
+	h.t.Helper()
+
+	b := conformance.NewBrowser(h.t, h.srv.URL)
+
+	return h.pairPageIn(b, h.signInAs(b, clientID))
+}
+
+// pairPageIn takes the warning page of a sign-in in b to its QR code.
+func (h *harness) pairPageIn(b *conformance.Browser, page conformance.Answer) (*conformance.Browser, conformance.Answer, *fakePairing) {
+	h.t.Helper()
+
 	form := stepForm(h.t, page)
 	h.link(b, form)
 
@@ -548,7 +565,7 @@ func TestPairing_UnknownPageOffersNoRetry(t *testing.T) {
 func wantScopes(t *testing.T, h *harness, userID string, want ...string) {
 	t.Helper()
 
-	if got, err := h.st.Scopes(context.Background(), userID); err != nil || !slices.Equal(got, want) {
+	if got, err := h.st.Scopes(context.Background(), userID, h.clientID); err != nil || !slices.Equal(got, want) {
 		t.Errorf("stored scopes = %v, %v; want %v", got, err, want)
 	}
 }

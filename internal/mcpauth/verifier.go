@@ -16,6 +16,10 @@ import (
 // id under, so UserID reads only what this package's verifier wrote.
 const extraUserID = "mcpauth.user_id"
 
+// extraClientID is the auth.TokenInfo.Extra key the verifier stores the id of
+// the client the token was issued to under.
+const extraClientID = "mcpauth.client_id"
+
 // Reasons a bearer token is refused, logged at debug.
 const (
 	refusalInvalid        = "invalid"
@@ -72,7 +76,7 @@ func (s *Server) Verifier() auth.TokenVerifier {
 			Scopes:     ar.GetGrantedScopes(),
 			Expiration: sess.GetExpiresAt(fosite.AccessToken),
 			UserID:     uid,
-			Extra:      map[string]any{extraUserID: uid},
+			Extra:      map[string]any{extraUserID: uid, extraClientID: requesterClientID(ar)},
 		}, nil
 	}
 }
@@ -135,4 +139,17 @@ func UserID(ctx context.Context) (string, bool) {
 	uid, ok := ti.Extra[extraUserID].(string)
 
 	return uid, ok && uid != ""
+}
+
+// ClientID returns the id of the client the request's bearer token was issued
+// to, as the verifier stored it in ctx; ok is false without a token.
+func ClientID(ctx context.Context) (string, bool) {
+	ti := auth.TokenInfoFromContext(ctx)
+	if ti == nil {
+		return "", false
+	}
+
+	id, ok := ti.Extra[extraClientID].(string)
+
+	return id, ok && id != ""
 }

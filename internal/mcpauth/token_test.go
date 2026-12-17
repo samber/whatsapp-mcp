@@ -228,6 +228,14 @@ func TestVerifier_UserIDInContext(t *testing.T) {
 		t.Fatalf("/mcp = %d with user %q, want 200 with %q", a.status, a.header.Get(headerUserID), userID)
 	}
 
+	if got := a.header.Get(headerClientID); got != flowClientID {
+		t.Fatalf("/mcp client id = %q, want %q", got, flowClientID)
+	}
+
+	if id, ok := mcpauth.ClientID(context.Background()); ok || id != "" {
+		t.Fatalf("ClientID without a token = %q, %v, want none", id, ok)
+	}
+
 	if id, ok := mcpauth.UserID(context.Background()); ok || id != "" {
 		t.Fatalf("UserID without a token = %q, %v, want none", id, ok)
 	}
