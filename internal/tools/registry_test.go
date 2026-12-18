@@ -431,8 +431,9 @@ func TestToolCallCanceledIsInfo(t *testing.T) {
 		t.Errorf("line = %v, want INFO with status canceled", rec)
 	}
 
-	if _, ok := rec[keyErrorClass]; ok {
-		t.Errorf("canceled call logged as a failure: %v", rec)
+	// Classed, so that a failed call always says why, but at info: the client left.
+	if rec[keyErrorClass] != errorClassCanceled {
+		t.Errorf("canceled call class = %v, want %q", rec[keyErrorClass], errorClassCanceled)
 	}
 
 	if got := mapError(context.Canceled).Error(); got != msgCanceled {

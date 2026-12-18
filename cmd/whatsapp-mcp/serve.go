@@ -401,8 +401,9 @@ func listenAll(ctx context.Context, servers []*http.Server) ([]net.Listener, err
 // newHTTPServer returns a server whose request contexts derive from base.
 func newHTTPServer(base context.Context, addr string, h http.Handler, log *slog.Logger) *http.Server {
 	return &http.Server{
-		Addr:              addr,
-		Handler:           h,
+		Addr: addr,
+		// LogFailures is outermost: it also sees the answers of the in-flight cap.
+		Handler:           web.LogFailures(log, h),
 		BaseContext:       func(net.Listener) context.Context { return base },
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,

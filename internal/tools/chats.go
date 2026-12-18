@@ -201,7 +201,7 @@ func readChatHandler(ctx context.Context, sess wa.Session, in readChatIn) (readC
 
 	chat, ok := parseChat(in.Chat)
 	if !ok {
-		return readChatOut{}, newToolError(msgInvalidChat)
+		return readChatOut{}, &toolError{msg: msgInvalidChat, class: errorClassInvalidChat}
 	}
 
 	page, err := sess.ReadChat(ctx, chat, in.Before, in.Limit)

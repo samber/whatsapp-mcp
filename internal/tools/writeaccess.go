@@ -165,7 +165,7 @@ func (d Deps) scopeGate(ctx context.Context, userID string, spec Spec) error {
 
 	granted, err := d.Scopes.Scopes(ctx, userID, callerClient(ctx))
 	if errors.Is(err, store.ErrNotFound) {
-		return newToolError(msgNeedsPairing)
+		return &toolError{msg: msgNeedsPairing, class: errorClassNeedsPairing}
 	}
 
 	if err != nil {
@@ -174,9 +174,9 @@ func (d Deps) scopeGate(ctx context.Context, userID string, spec Spec) error {
 
 	switch {
 	case len(granted) == 0:
-		return newToolError(msgNoScope)
+		return notAllowed(msgNoScope)
 	case !slices.Contains(granted, need):
-		return newToolError(denied)
+		return notAllowed(denied)
 	}
 
 	return nil
@@ -231,7 +231,7 @@ func (d Deps) writeGate(ctx context.Context, userID string) error {
 	}
 
 	if !ok {
-		return newToolError(msgWritesDisabled)
+		return notAllowed(msgWritesDisabled)
 	}
 
 	return nil

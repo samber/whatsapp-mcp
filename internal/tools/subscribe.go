@@ -273,14 +273,14 @@ func subscribeKind(chat string) string {
 func (s *Server) subscribe(ctx context.Context, req *mcp.SubscribeRequest) error {
 	userID, err := callerID(ctx)
 	if err != nil {
-		return rpcError(err)
+		return s.refuseSubscription(ctx, "", obs.SubscriptionKindOther, err)
 	}
 
 	chat, ok := parseSubscriptionURI(req.Params.URI)
 	if !ok {
 		s.deps.Metrics.Subscribed(obs.SubscriptionKindOther, obs.SubscriptionRefused)
 
-		return invalidSubscription(msgInvalidSubscription)
+		return s.refuseSubscription(ctx, userID, obs.SubscriptionKindOther, nil)
 	}
 
 	kind := subscribeKind(chat)
@@ -296,15 +296,44 @@ func (s *Server) subscribe(ctx context.Context, req *mcp.SubscribeRequest) error
 	return nil
 }
 
+// refuseSubscription logs a subscription the client was refused and returns the
+// JSON-RPC error it gets. The line holds the user, the subscription kind and the
+// error class (nil err: the URI was not a subscribable one); never the URI,
+// which holds a chat id, nor the text of an error.
+func (s *Server) refuseSubscription(ctx context.Context, userID, kind string, err error) error {
+	attrs := []slog.Attr{slog.String("user_id", userID), slog.String("kind", kind)}
+	level := slog.LevelInfo
+
+	if err == nil {
+		s.deps.logger().LogAttrs(ctx, level, msgSubscribeRefusedLog, attrs...)
+
+		return invalidSubscription(msgInvalidSubscription)
+	}
+
+	if te, ok := errors.AsType[*toolError](mapError(err)); ok {
+		attrs = append(attrs, slog.String(keyErrorClass, te.logClass()))
+		level = te.level()
+	}
+
+	s.deps.logger().LogAttrs(ctx, level, msgSubscribeRefusedLog, attrs...)
+
+	return rpcError(err)
+}
+
 // openSubscription is subscribe once the URI is known good.
 func (s *Server) openSubscription(ctx context.Context, req *mcp.SubscribeRequest, userID, chat string) error {
 	// The scope and the rate limits are those of a read tool: opening a
 	// subscription connects the account.
+	kind := subscribeKind(chat)
+
 	if err := admit(ctx, s.deps, userID, Spec{Access: Read}); err != nil {
-		return rpcError(err)
+		return s.refuseSubscription(ctx, userID, kind, err)
 	}
 
 	if !s.subs.reserve(userID) {
+		s.deps.logger().LogAttrs(ctx, slog.LevelInfo, msgSubscribeRefusedLog,
+			slog.String("user_id", userID), slog.String("kind", kind), slog.String(keyErrorClass, errorClassTooManySubscriptions))
+
 		return invalidSubscription(msgTooManySubscribed)
 	}
 
@@ -312,7 +341,7 @@ func (s *Server) openSubscription(ctx context.Context, req *mcp.SubscribeRequest
 	if err != nil {
 		s.subs.unreserve(userID)
 
-		return rpcError(err)
+		return s.refuseSubscription(ctx, userID, kind, err)
 	}
 
 	sub := &subscription{sess: req.Session, uri: req.Params.URI, chat: chat, watch: w}
