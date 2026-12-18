@@ -5,7 +5,6 @@
 package web
 
 import (
-	"crypto/subtle"
 	"io"
 	"net/http"
 
@@ -98,16 +97,9 @@ func withMetrics(cfg config.Config, metricsHandler, next http.Handler) http.Hand
 }
 
 // basicAuth admits a request only with the configured user and password.
-// Both comparisons always run, so timing does not tell which one failed.
 func basicAuth(user, password string, next http.Handler) http.Handler {
-	wantUser, wantPassword := []byte(user), []byte(password)
-
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotUser, gotPassword, ok := r.BasicAuth()
-		userOK := subtle.ConstantTimeCompare([]byte(gotUser), wantUser)
-
-		passwordOK := subtle.ConstantTimeCompare([]byte(gotPassword), wantPassword)
-		if !ok || userOK&passwordOK != 1 {
+		if !credentialsMatch(r, user, password) {
 			w.Header().Set("WWW-Authenticate", authHeaderChallenge)
 			http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 

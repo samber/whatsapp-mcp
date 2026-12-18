@@ -442,3 +442,29 @@ func TestMetrics_Subscriptions(t *testing.T) {
 		}
 	}
 }
+
+func TestMetrics_HealthCheck(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	m := NewMetrics(reg)
+
+	for _, result := range HealthResults {
+		m.HealthCheck(result)
+	}
+
+	m.HealthCheck(HealthLocked)
+
+	for _, result := range HealthResults {
+		want := 1.0
+		if result == HealthLocked {
+			want = 2
+		}
+
+		if got := testutil.ToFloat64(m.healthChecks.WithLabelValues(result)); got != want {
+			t.Errorf("health_checks_total{result=%q} = %v, want %v", result, got, want)
+		}
+	}
+
+	(*Metrics)(nil).HealthCheck(HealthOK)
+}
