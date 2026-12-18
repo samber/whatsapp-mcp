@@ -338,7 +338,7 @@ func newApp(d appDeps) (*app, error) {
 	mcpHandler := tools.NewHandler(deps)
 
 	return &app{
-		handler: web.New(d.cfg, routes, mcpHandler, d.metricsHandler),
+		handler: web.WithHealth(d.cfg, healthCheck(d.st), d.metrics.HealthCheck, web.New(d.cfg, routes, mcpHandler, d.metricsHandler)),
 		limiter: lim,
 	}, nil
 }

@@ -85,6 +85,21 @@ func fixed(v string, set []string, fallback string) string {
 	return fallback
 }
 
+// Values of the result label of health_checks_total: the database probe's
+// state (ok, locked, timeout, error) or unauthorized for a request without the
+// health credentials. The web package owns the strings; the command's tests
+// keep them equal to this list.
+const (
+	HealthOK           = "ok"
+	HealthLocked       = "locked"
+	HealthTimeout      = "timeout"
+	HealthError        = "error"
+	HealthUnauthorized = "unauthorized"
+)
+
+// HealthResults lists the values of the result label of health_checks_total.
+var HealthResults = []string{HealthOK, HealthLocked, HealthTimeout, HealthError, HealthUnauthorized}
+
 // Metrics records tool calls, rate-limit rejections and OAuth grants. Every method is a no-op on a nil
 // *Metrics, so metrics stay optional for callers.
 type Metrics struct {
@@ -94,6 +109,7 @@ type Metrics struct {
 	inFlight        prometheus.Gauge
 	inFlightMax     prometheus.Gauge
 	inFlightRefused prometheus.Counter
+	healthChecks    *prometheus.CounterVec
 	grants          *prometheus.CounterVec
 
 	clientAuth       *prometheus.CounterVec
@@ -216,13 +232,18 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name:      "requests_in_flight_max",
 			Help:      "Most MCP requests served at once (--max-in-flight-requests).",
 		}),
+		healthChecks: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "health_checks_total",
+			Help:      "Requests to the health endpoint, by result (ok, locked, timeout, error, unauthorized).",
+		}, []string{labelResult}),
 		inFlightRefused: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "requests_refused_total",
 			Help:      "MCP requests answered 503 because --max-in-flight-requests were already running.",
 		}),
 	}
-	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited, m.inFlight, m.inFlightMax, m.inFlightRefused,
+	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited, m.inFlight, m.inFlightMax, m.inFlightRefused, m.healthChecks,
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
 		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored,
 		m.subscribed, m.subscriptions)
@@ -285,6 +306,15 @@ func (m *Metrics) RequestRefused() {
 	}
 
 	m.inFlightRefused.Inc()
+}
+
+// HealthCheck records one request to the health endpoint, by result.
+func (m *Metrics) HealthCheck(result string) {
+	if m == nil {
+		return
+	}
+
+	m.healthChecks.WithLabelValues(result).Inc()
 }
 
 // Grant records one access token issued with the given grant type.
