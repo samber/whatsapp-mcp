@@ -252,7 +252,8 @@ func newPurgeStore(t *testing.T) *Store {
 // TestDeleteDevice_LeavesNoAccountRow: after DeleteDevice of account A, no
 // whatsmeow table holds a row naming A, A's LID or a contact only A knew; the
 // contact both accounts know keeps its LID pair while B exists, and loses it
-// once B is deleted too.
+// once B is deleted too. A pair no account's row ever named is not
+// DeleteDevice's to remove: the sweep (PurgeUnreferenced) does.
 func TestDeleteDevice_LeavesNoAccountRow(t *testing.T) {
 	t.Parallel()
 
@@ -267,15 +268,18 @@ func TestDeleteDevice_LeavesNoAccountRow(t *testing.T) {
 		t.Fatalf("DeleteDevice A: %v", err)
 	}
 
-	for _, needle := range []string{purgePNA, purgeLIDA, purgePNOnlyA, purgeLIDOnlyA, purgePNUnused, purgeLIDUnused} {
+	for _, needle := range []string{purgePNA, purgeLIDA, purgePNOnlyA, purgeLIDOnlyA} {
 		if got := rowsNaming(t, s, needle); len(got) != 0 {
 			t.Errorf("rows naming %s after A's deletion: %v", needle, got)
 		}
 	}
 
-	want := []string{pair(purgeLIDB, purgePNB), pair(purgeLIDShared, purgePNShared), pair(purgeLIDOnlyB, purgePNOnlyB)}
+	want := []string{
+		pair(purgeLIDB, purgePNB), pair(purgeLIDShared, purgePNShared), pair(purgeLIDUnused, purgePNUnused),
+		pair(purgeLIDOnlyB, purgePNOnlyB),
+	}
 	if got := lidPairs(t, s); !slices.Equal(got, want) {
-		t.Errorf("lid pairs after A's deletion = %v, want %v (B's own, the shared contact's, B's contact's)", got, want)
+		t.Errorf("lid pairs after A's deletion = %v, want %v (B's own, the shared contact's, the unnamed one, B's contact's)", got, want)
 	}
 
 	if got := rowsNaming(t, s, purgePNB); got["whatsmeow_privacy_tokens"] != 1 || got["whatsmeow_device"] != 1 {
@@ -284,6 +288,15 @@ func TestDeleteDevice_LeavesNoAccountRow(t *testing.T) {
 
 	if err := s.DeleteDevice(ctx, testDeviceB); err != nil {
 		t.Fatalf("DeleteDevice B: %v", err)
+	}
+
+	// Only the pair no row ever named is left, for the sweep.
+	if got := lidPairs(t, s); !slices.Equal(got, []string{pair(purgeLIDUnused, purgePNUnused)}) {
+		t.Errorf("lid pairs after B's deletion = %v, want only the unnamed pair", got)
+	}
+
+	if err := s.PurgeUnreferenced(ctx); err != nil {
+		t.Fatalf("PurgeUnreferenced: %v", err)
 	}
 
 	requireEmptyTables(t, s)
@@ -307,8 +320,8 @@ func TestDeleteDevice_PairKeptByAppRows(t *testing.T) {
 	}
 
 	// The user has no device yet: its NULL device_jid must not stop the purge.
-	if got := lidPairs(t, s); !slices.Contains(got, pair(purgeLIDOnlyA, purgePNOnlyA)) || slices.Contains(got, pair(purgeLIDUnused, purgePNUnused)) {
-		t.Errorf("lid pairs = %v, want the user's own pair kept and the unused pair gone", got)
+	if got := lidPairs(t, s); !slices.Contains(got, pair(purgeLIDOnlyA, purgePNOnlyA)) {
+		t.Errorf("lid pairs = %v, want the user's own pair kept", got)
 	}
 
 	if _, err := s.DeleteUser(ctx, u.ID); err != nil {
