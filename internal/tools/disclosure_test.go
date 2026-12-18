@@ -74,6 +74,12 @@ var homeSectionFiles = map[string][]string{
 
 var whitespaceRun = regexp.MustCompile(`\s+`)
 
+// seeAlsoList matches the README "See also" list of the sibling MCP servers, up
+// to the next heading. It names Trakt and other products by design, so the
+// disclosure checks read the text without it, as the site gate does for the
+// footer family links.
+var seeAlsoList = regexp.MustCompile(`\*\*see also:\*\* .*?## `)
+
 func readPublicText(t *testing.T, path string) string {
 	t.Helper()
 
@@ -82,7 +88,9 @@ func readPublicText(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 
-	return whitespaceRun.ReplaceAllString(strings.ToLower(string(raw)), " ")
+	text := whitespaceRun.ReplaceAllString(strings.ToLower(string(raw)), " ")
+
+	return seeAlsoList.ReplaceAllString(text, "## ")
 }
 
 func TestPublicTextsDisclosure(t *testing.T) {
