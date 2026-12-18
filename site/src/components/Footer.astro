@@ -8,7 +8,11 @@ import {
   REPO_URL,
   SECURITY_URL,
   SELF_HOSTING_URL,
+  SITE_URL,
 } from '../data/site';
+import { otherMcpSites } from '../data/mcps';
+
+const others = otherMcpSites(SITE_URL);
 ---
 
 <footer class="site-footer">
@@ -28,6 +32,14 @@ import {
       <li><a href={DONATE_URL} target="_blank" rel="noopener noreferrer">Support this free service</a></li>
     </ul>
   </div>
+  <div class="wrap family">
+    <nav aria-label="Other MCP servers">
+      <span class="label">Other MCP servers</span>
+      <ul>
+        {others.map((site) => <li><a href={site.url}>{site.name}</a></li>)}
+      </ul>
+    </nav>
+  </div>
 </footer>
 
 <style>
@@ -44,6 +56,22 @@ import {
     justify-content: space-between;
     gap: var(--space-3) var(--space-5);
     padding-block: var(--space-5);
+  }
+
+  .family {
+    padding-block: 0 var(--space-5);
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .label {
+    color: var(--ink);
+    font-weight: 600;
   }
 
   ul {
