@@ -28,7 +28,7 @@ const THEME_DARK = '#0a1424';
 // public/og.png is rendered at this size by scripts/og.mjs; og-optimized.png keeps it.
 const OG_IMAGE_WIDTH = 1200;
 const OG_IMAGE_HEIGHT = 630;
-const OG_IMAGE_ALT = 'WhatsApp MCP: let Claude and ChatGPT read your WhatsApp chats through a linked device.';
+const OG_IMAGE_ALT = 'WhatsApp MCP: your assistant catches you up on WhatsApp. Claude and ChatGPT read your chats through a linked device. Unofficial.';
 
 type Props = {
   title: string;
@@ -79,6 +79,7 @@ const image = new URL(ogImage, SITE_URL).href;
     <meta property="og:image" content={image} />
     <meta property="og:image:width" content={String(OG_IMAGE_WIDTH)} />
     <meta property="og:image:height" content={String(OG_IMAGE_HEIGHT)} />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:alt" content={OG_IMAGE_ALT} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
