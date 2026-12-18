@@ -50,6 +50,11 @@ Run `check`, `test`, `build`, `verify` before every commit that touches `site/`.
 
 ## Rules
 
+- Brand surfaces move together, without waiting to be asked. When the logo (`public/favicon.svg`), the site name (`SITE_NAME`), the hero headline or its grey line, `SITE_SUMMARY` or any tagline changes, update all of these in the same commit:
+  - `public/og.png` and `public/og-optimized.png`: edit the text and demo of `scripts/og.mjs` to match the hero (headline, subline, first demo of `ChatDemo.astro`), run `node scripts/og.mjs && node scripts/optimize-images.mjs`, then look at the PNG and commit both. The PNG is not built, so a stale one stays live on every social preview. The sandbox renders with Liberation Sans (metric-compatible with Helvetica): regenerate an image only when its text or logo changed, since otherwise the diff is font noise.
+  - Page metadata: `OG_IMAGE_ALT` in `src/layouts/Base.astro`; the home `title` and `description` in `src/pages/index.astro` (title 60 characters at most, description 70 to 160); `SITE_SUMMARY`, the JSON-LD (`alternateName`, `applicationCategory`, `featureList`) and `src/data/llms.ts`; `public/manifest.json` (`name`, `short_name`, `description`).
+  - After a logo change: `node scripts/icons.mjs`, then the copies outside `site/` (see the `internal/brand/` rule below, plus `plugin/assets/icon.png` and `internal/tools/icon.go`).
+  - Outside `site/`: the README tagline and the descriptions in `plugin/*/` (bump the `version` of each plugin manifest you touch).
 - Facts on the site must match the code and the spec (`docs/superpowers/specs/2026-12-04-whatsapp-mcp-design.md`): tools (`internal/tools`), what is stored (README, `internal/store`), retention (`internal/msgbuf`, `internal/jobs`).
 - Give no duration for deletion after the device is removed on the phone: say only that it ends the session at the next connection.
 - Every public text keeps the disclosure of the root `CLAUDE.md`; `internal/tools/disclosure_test.go` checks the home, privacy and terms pages, the README and `docs/self-hosting.md`. The home page is checked as `index.astro` plus its section files (`homeSectionFiles`); no "Read this before you connect" notice remains.
