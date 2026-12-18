@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"math"
 	"regexp"
 	"slices"
@@ -214,6 +215,8 @@ func sendMessagesHandler(s *Server) func(context.Context, wa.Session, sendMessag
 		// One joined-groups request at most for the whole batch.
 		b.run(wa.WithGroupCache(ctx), in.Items)
 
+		b.logItemFailures(ctx)
+
 		return b.output(), nil
 	}
 }
@@ -276,6 +279,9 @@ type sendBatch struct {
 	// members caches the member list of each group asked in this call, by
 	// group id: one request per group per call.
 	members map[string]wa.GroupMembers
+	// causes holds, by item index, the mapped error behind an item that failed
+	// on a WhatsApp error, for the log: its class and error type, never its text.
+	causes map[int]*toolError
 }
 
 // run handles the items in order. A failed item never stops the next ones;
@@ -602,6 +608,8 @@ func (b *sendBatch) failure(ctx context.Context, i int, err error, attempted boo
 		return false
 	}
 
+	b.noteCause(i, err)
+
 	msg := publicError(mapError(err)).Error()
 
 	if accountEnded(err) {
@@ -623,6 +631,106 @@ func (b *sendBatch) failure(ctx context.Context, i int, err error, attempted boo
 	r.Status, r.Error = statusFailed, msg
 
 	return true
+}
+
+// noteCause keeps the mapped error of items[i] for logItemFailures.
+func (b *sendBatch) noteCause(i int, err error) {
+	te, ok := errors.AsType[*toolError](mapError(err))
+	if !ok {
+		return
+	}
+
+	if b.causes == nil {
+		b.causes = make(map[int]*toolError)
+	}
+
+	b.causes[i] = te
+}
+
+// logItemFailures logs one line for each item that did not go: a call that
+// returns its failures in the answer never reaches the call log's error path.
+// The line holds the item index, its status, a reason from a fixed list and,
+// when WhatsApp failed it, the error class and Go type; never the message the
+// assistant got (some carry an example id), the recipient, the text or the text
+// of an error. A failed item logs at warn, an
+// item the call ended before (not_sent) at info.
+func (b *sendBatch) logItemFailures(ctx context.Context) {
+	log := b.s.deps.logger()
+
+	for _, r := range b.results {
+		if r.Status != statusFailed && r.Status != statusNotSent {
+			continue
+		}
+
+		level := slog.LevelWarn
+		if r.Status == statusNotSent {
+			level = slog.LevelInfo
+		}
+
+		attrs := []slog.Attr{
+			slog.String("tool", b.kind.tool),
+			slog.String("user_id", b.userID),
+			slog.Int("item", r.Index),
+			slog.String("status", r.Status),
+			slog.String("reason", b.reasonOf(r.Error)),
+		}
+
+		if te, ok := b.causes[r.Index]; ok {
+			attrs = append(attrs, slog.String(keyErrorClass, te.logClass()))
+			if te.errType != "" {
+				attrs = append(attrs, slog.String(keyErrorType, te.errType))
+			}
+
+			level = max(level, te.level())
+		}
+
+		log.LogAttrs(ctx, level, msgItemFailureLog, attrs...)
+	}
+}
+
+// Reasons of an item that did not go, in logs only. The message the assistant
+// got is never logged: some carry an example id.
+const (
+	reasonUnknownRecipient = "unknown_recipient"
+	reasonInvalidRecipient = "invalid_recipient"
+	reasonMention          = "mention_refused"
+	reasonSendUnconfirmed  = "send_unconfirmed"
+	reasonSendFailed       = "send_failed"
+	reasonCallEnded        = "call_ended"
+	reasonRateLimited      = "rate_limited"
+	reasonTimeBudget       = "time_budget"
+	reasonShuttingDown     = "shutting_down"
+	reasonSessionCap       = "session_cap"
+	// reasonRejected is any other refusal made before WhatsApp was asked.
+	reasonRejected = "rejected"
+)
+
+// reasonOf names, from a fixed list, why an item ended with msg.
+func (b *sendBatch) reasonOf(msg string) string {
+	switch {
+	case msg == msgUnknownRecipient:
+		return reasonUnknownRecipient
+	case msg == msgInvalidRecipient:
+		return reasonInvalidRecipient
+	case msg == msgMentionsNotGroup, msg == msgMentionNoToken, msg == msgMentionNotMember, msg == msgInvalidMention:
+		return reasonMention
+	case msg == msgSendUnconfirmed, msg == msgRevokeUncertain, msg == msgEditUncertain:
+		return reasonSendUnconfirmed
+	case msg == msgSendFailed, msg == msgRevokeFailed, msg == msgEditFailed:
+		return reasonSendFailed
+	case msg == b.kind.callEnded:
+		return reasonCallEnded
+	case msg == msgRateLimitedNoDelay, strings.HasPrefix(msg, msgRateLimitedPrefix):
+		return reasonRateLimited
+	case strings.HasPrefix(msg, msgTimeBudgetPrefix):
+		return reasonTimeBudget
+	case msg == msgShuttingDown:
+		return reasonShuttingDown
+	case msg == msgSessionCap:
+		return reasonSessionCap
+	}
+
+	return reasonRejected
 }
 
 // accountEnded reports whether err ends every send of this account for now.

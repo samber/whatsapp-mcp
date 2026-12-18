@@ -199,6 +199,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - Env vars unprefixed (`--db-path` → `DB_PATH`); flags in sync with configuration table in `docs/self-hosting.md`.
 - No magic numbers or strings inline: named constants, each with one-line "why" comment.
 - Never ignore error. Structured `slog`.
+- Every failure returned to a client is logged, with fixed labels only, never error text: a failed call on its `tool call` line (`error_class`; info for an expected outcome, warn for an unreachable upstream, error otherwise); a failed item of a send, revoke or edit batch on a `tool item failed` line (`sendBatch.logItemFailures`: index, status, a reason from a fixed list, never the message text, since some carry an example id); a refused subscription on `subscription refused`; every HTTP answer with a status of 400 or more on `http response failed` (`web.LogFailures`, `internal/web/failures.go`, kept identical in the 5 MCP repos, wrapped around every handler in `newHTTPServer`). Set the `class` where a `toolError` is built; one without a class is logged as `client_error`.
 - Conventional Commits.
 
 ## MCP tool design

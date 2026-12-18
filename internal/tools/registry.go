@@ -164,7 +164,40 @@ const (
 	// errorClassOutdated marks a call refused because WhatsApp rejects this
 	// server's client version: an operator must update the server.
 	errorClassOutdated = "client_outdated"
+	// errorClassBan marks a call refused by a temporary ban of the account.
+	errorClassBan = "temporary_ban"
+	// errorClassSessionCap marks a call refused because the server holds its
+	// maximum number of live sessions: an operator may need to raise it.
+	errorClassSessionCap = "session_cap"
+	// The classes below are expected outcomes, logged at info: the client got a
+	// message telling it what to change, and nothing is wrong on the server.
+	errorClassNeedsPairing  = "needs_pairing"
+	errorClassChatNotLoaded = "chat_not_loaded"
+	errorClassInvalidChat   = "invalid_chat"
+	errorClassInvalidCursor = "invalid_cursor"
+	errorClassInvalidGroup  = "invalid_group"
+	errorClassNotMember     = "not_group_member"
+	errorClassShuttingDown  = "shutting_down"
+	errorClassRateLimited   = "rate_limited"
+	errorClassBadInput      = "bad_input"
+	// errorClassTooManySubscriptions marks a subscription refused by the per-user cap.
+	errorClassTooManySubscriptions = "too_many_subscriptions"
+	// errorClassNotAllowed marks a call the user's permissions or the server's
+	// read-only mode refuse.
+	errorClassNotAllowed = "not_allowed"
+	errorClassCanceled   = "canceled"
+	// errorClassClient labels an error built with a message and nothing else.
+	errorClassClient = "client_error"
 )
+
+// expectedClasses are the classes of failures that need no action on the
+// server: the client was told what to change. They log at info, any other class
+// at error (warn when WhatsApp is unreachable).
+var expectedClasses = map[string]struct{}{
+	errorClassNeedsPairing: {}, errorClassChatNotLoaded: {}, errorClassInvalidChat: {}, errorClassInvalidCursor: {},
+	errorClassInvalidGroup: {}, errorClassNotMember: {}, errorClassShuttingDown: {}, errorClassRateLimited: {},
+	errorClassBadInput: {}, errorClassNotAllowed: {}, errorClassCanceled: {}, errorClassClient: {},
+}
 
 // Rate-limit kinds of the rate_limited metric: the per-user read and write
 // buckets and the application-wide bucket.
@@ -526,21 +559,22 @@ func callStatus(rec callRecord) string {
 }
 
 // failureAttrs returns the log level of a call that ended with err and the
-// attributes describing its failure: info and none for success and expected
-// outcomes, error (warn when WhatsApp is unreachable) with the error class, type
-// and stack otherwise.
+// attributes describing its failure. Every failure carries its error class, the
+// Go type of its cause and, for a panic, its stack: never the text of the error,
+// which may quote data. The level is info for an expected outcome (a refusal, a
+// rate limit: the client was told what to change), warn when WhatsApp is
+// unreachable, error otherwise. A success has no attributes.
 func failureAttrs(err error) (slog.Level, []slog.Attr) {
-	te, ok := errors.AsType[*toolError](err)
-	if !ok || te.class == "" {
+	if err == nil {
 		return slog.LevelInfo, nil
 	}
 
-	level := slog.LevelError
-	if te.unreachable {
-		level = slog.LevelWarn
+	te, ok := errors.AsType[*toolError](err)
+	if !ok {
+		return slog.LevelError, []slog.Attr{slog.String(keyErrorClass, errorClassInternal), slog.String(keyErrorType, fmt.Sprintf("%T", err))}
 	}
 
-	attrs := []slog.Attr{slog.String(keyErrorClass, te.class)}
+	attrs := []slog.Attr{slog.String(keyErrorClass, te.logClass())}
 	if te.errType != "" {
 		attrs = append(attrs, slog.String(keyErrorType, te.errType))
 	}
@@ -549,7 +583,7 @@ func failureAttrs(err error) (slog.Level, []slog.Attr) {
 		attrs = append(attrs, slog.String(keyStack, te.stack))
 	}
 
-	return level, attrs
+	return te.level(), attrs
 }
 
 // Log messages of a finished call: msgToolCallLog is the one line each tool
@@ -558,6 +592,10 @@ func failureAttrs(err error) (slog.Level, []slog.Attr) {
 const (
 	msgToolCallLog     = "tool call"
 	msgHandlerPanicLog = "tools: tool call handler panicked"
+	// msgItemFailureLog is the line of one item of a batch that did not go.
+	msgItemFailureLog = "tool item failed"
+	// msgSubscribeRefusedLog is the line of a subscription the client was refused.
+	msgSubscribeRefusedLog = "subscription refused"
 )
 
 // Log keys of a failed call besides keyErrorClass: the Go type of the
@@ -604,7 +642,42 @@ type toolError struct {
 
 func (e *toolError) Error() string { return e.msg }
 
+// logClass is the class a failure is logged under: the class set where the
+// error was built, else one derived from its flags, so no failure goes to the
+// log without one.
+func (e *toolError) logClass() string {
+	switch {
+	case e.class != "":
+		return e.class
+	case e.rateKind != "":
+		return errorClassRateLimited
+	case e.canceled:
+		return errorClassCanceled
+	case e.invalidInput:
+		return errorClassBadInput
+	}
+
+	return errorClassClient
+}
+
+// level is the log level of a failure: info for an expected outcome, warn when
+// WhatsApp is unreachable, error otherwise.
+func (e *toolError) level() slog.Level {
+	if e.unreachable {
+		return slog.LevelWarn
+	}
+
+	if _, expected := expectedClasses[e.logClass()]; expected {
+		return slog.LevelInfo
+	}
+
+	return slog.LevelError
+}
+
 func newToolError(msg string) error { return &toolError{msg: msg} }
+
+// notAllowed is a toolError for a call the permissions or the read-only mode refuse.
+func notAllowed(msg string) error { return &toolError{msg: msg, class: errorClassNotAllowed} }
 
 // banMessage tells the assistant when the temporary ban ends, when WhatsApp
 // said so.
@@ -624,7 +697,7 @@ func internalError(err error) error {
 
 // invalidArgument names the rejected field without echoing its value.
 func invalidArgument(field string) error {
-	return newToolError(msgInvalidArgumentPrefix + field)
+	return &toolError{msg: msgInvalidArgumentPrefix + field, class: errorClassBadInput}
 }
 
 // publicError is err as the assistant sees it: a toolError without its log
@@ -640,17 +713,18 @@ func publicError(err error) error {
 // publicSentinels are the errors whose fixed text is shown to the assistant
 // as is.
 var publicSentinels = []struct {
-	err error
-	msg string
+	err   error
+	msg   string
+	class string
 }{
-	{wa.ErrNeedsPairing, msgNeedsPairing},
-	{wa.ErrChatNotLoaded, msgChatNotLoaded},
-	{wa.ErrInvalidChat, msgInvalidChat},
-	{wa.ErrInvalidCursor, msgInvalidCursor},
-	{wa.ErrInvalidGroup, msgInvalidGroup},
-	{wa.ErrNotGroupMember, msgNotGroupMember},
-	{wa.ErrShuttingDown, msgShuttingDown},
-	{wa.ErrSessionCapReached, msgSessionCap},
+	{wa.ErrNeedsPairing, msgNeedsPairing, errorClassNeedsPairing},
+	{wa.ErrChatNotLoaded, msgChatNotLoaded, errorClassChatNotLoaded},
+	{wa.ErrInvalidChat, msgInvalidChat, errorClassInvalidChat},
+	{wa.ErrInvalidCursor, msgInvalidCursor, errorClassInvalidCursor},
+	{wa.ErrInvalidGroup, msgInvalidGroup, errorClassInvalidGroup},
+	{wa.ErrNotGroupMember, msgNotGroupMember, errorClassNotMember},
+	{wa.ErrShuttingDown, msgShuttingDown, errorClassShuttingDown},
+	{wa.ErrSessionCapReached, msgSessionCap, errorClassSessionCap},
 }
 
 // mapError turns any error of a tool call into the message the assistant
@@ -662,16 +736,16 @@ func mapError(err error) error {
 	}
 
 	if th, ok := errors.AsType[*wa.ThrottledError](err); ok {
-		return &toolError{msg: rateLimitedMessage(th.RetryAfter), rateKind: th.Scope}
+		return &toolError{msg: rateLimitedMessage(th.RetryAfter), rateKind: th.Scope, class: errorClassRateLimited}
 	}
 
 	if ban, ok := errors.AsType[*wa.TemporaryBanError](err); ok {
-		return newToolError(banMessage(ban))
+		return &toolError{msg: banMessage(ban), class: errorClassBan}
 	}
 
 	for _, p := range publicSentinels {
 		if errors.Is(err, p.err) {
-			return newToolError(p.msg)
+			return &toolError{msg: p.msg, class: p.class}
 		}
 	}
 
@@ -681,7 +755,7 @@ func mapError(err error) error {
 	case errors.Is(err, wa.ErrPhoneUnavailable):
 		return &toolError{msg: msgPhoneUnavailable, class: errorClassPhone, unreachable: true}
 	case errors.Is(err, context.Canceled):
-		return &toolError{msg: msgCanceled, canceled: true}
+		return &toolError{msg: msgCanceled, canceled: true, class: errorClassCanceled}
 	case errors.Is(err, context.DeadlineExceeded):
 		// A deadline on the call's context means WhatsApp answered too slowly.
 		return &toolError{msg: msgUnreachable, class: errorClassTimeout, unreachable: true}
