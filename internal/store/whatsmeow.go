@@ -84,13 +84,18 @@ func (s *Store) MaintenanceTx(ctx context.Context, fn func(*sql.Tx) error) (err 
 var errMalformedDevice = errors.New("store: delete device: malformed device JID")
 
 // DeleteDevice removes a whatsmeow device and every whatsmeow row of its
-// account, in one transaction: the device row (its foreign keys cascade to the
-// sessions, keys, contacts, chat settings, message secrets, app state, buffers
-// and salt), then the rows whatsmeow keeps without a foreign key, as
-// purgeUnreferenced describes. Call it after the commit of DeleteUser or
-// DeleteUserIfInactive, with the device JID they return; an empty JID is a
-// no-op. deviceJID uses the string form whatsmeow stores ("user:device@server",
-// types.JID.String).
+// account. One short transaction deletes the device row (its foreign keys
+// cascade to the sessions, keys, contacts, chat settings, message secrets, app
+// state, buffers and salt) and the device's privacy tokens, which have no
+// foreign key. Then the LID pairs the account's rows named, and no remaining
+// row names, go (purgeAccountPairs): that scan reads in short slices and
+// deletes in short batches, so no write lock outlives a few milliseconds
+// whatever the size of the database. Pairs no deleted row named are not
+// looked at: the hourly sweep (PurgeUnreferenced) removes those. Call it
+// after the commit of DeleteUser or DeleteUserIfInactive, with the device JID
+// they return; an empty JID is a no-op. deviceJID uses the string form
+// whatsmeow stores ("user:device@server", types.JID.String). A failure after
+// the first transaction leaves the pairs to the sweep.
 func (s *Store) DeleteDevice(ctx context.Context, deviceJID string) error {
 	if deviceJID == "" {
 		return nil
@@ -106,14 +111,34 @@ func (s *Store) DeleteDevice(ctx context.Context, deviceJID string) error {
 		return err
 	}
 
-	return whatsmeowTx(ctx, db, "delete device", func(tx *sql.Tx) error {
+	// Read before the rows go: the names are the only record of what the
+	// account's deletion can orphan.
+	names, err := accountNames(ctx, db, jid)
+	if err != nil {
+		return fmt.Errorf("store: delete device: names: %w", err)
+	}
+
+	err = whatsmeowTx(ctx, db, "delete device", func(tx *sql.Tx) error {
 		// The same statement whatsmeow's Container.DeleteDevice runs.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM whatsmeow_device WHERE jid = ?`, jid.String()); err != nil {
 			return err
 		}
 
-		return purgeUnreferenced(ctx, tx)
+		// Both spellings of the device JID: the current one and the pre-v5 one.
+		_, err := tx.ExecContext(ctx, `DELETE FROM whatsmeow_privacy_tokens WHERE our_jid IN (?, ?)`,
+			jid.String(), legacyDeviceJID(jid))
+
+		return err
 	})
+	if err != nil {
+		return err
+	}
+
+	if err := s.purgeAccountPairs(ctx, db, names); err != nil {
+		return fmt.Errorf("store: delete device: %w", err)
+	}
+
+	return nil
 }
 
 // PurgeUnreferenced deletes the whatsmeow rows no remaining device owns or
