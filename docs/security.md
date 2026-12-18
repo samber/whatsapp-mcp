@@ -133,7 +133,7 @@ Consequences:
 
 ## Website
 
-- The website is static and served apart from the Go server. Its production builds can load Google Tag Manager, PostHog (through a first-party proxy host, no session recording) and Ahrefs Web Analytics, each only when its key is set in the source. In this repository none is set, so none loads. They start after the window load event, once the browser is idle; no analytics tag has a `noscript` fallback.
+- The website is static and served apart from the Go server. Its production builds load Google Tag Manager (container `GTM-P22T68SG`), PostHog (through a first-party proxy host, no session recording) and Ahrefs Web Analytics. They start after the window load event, once the browser is idle; no analytics tag has a `noscript` fallback.
 - The site's own events carry a name and nothing else (`connector_url_copy`, `github_click`).
 - The Go server loads no third-party script; its authorization and pairing pages are drawn from the website's design files.
 

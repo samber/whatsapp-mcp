@@ -11,14 +11,14 @@ import latinFontUrl from '@fontsource-variable/schibsted-grotesk/files/schibsted
 
 // PostHog, configured like the samber/ro docs: first-party proxy host, no session recording.
 // The key is a public, write-only project key. Production builds only.
-// Every tracker key below is empty until this site's own is set: a tracker with an empty key never loads.
-const POSTHOG_KEY = '';
+// A tracker with an empty key never loads.
+const POSTHOG_KEY = 'phc_yMyW6Gnkht8QSRqJA6ETGr9utLZg89H24suGsjG3SaP5';
 const POSTHOG_HOST = 'https://hogpost3.samber.dev';
 // Ahrefs Web Analytics; the key is public. Production builds only.
 // Google Tag Manager is also production only; all three load after the window load event.
 const AHREFS_SRC = 'https://analytics.ahrefs.com/analytics.js';
-const AHREFS_KEY = '';
-const GTM_CONTAINER_ID = '';
+const AHREFS_KEY = 'ZlVVDleFCGZPB8Nd2KkKrw';
+const GTM_CONTAINER_ID = 'GTM-P22T68SG';
 const GTM_SRC = GTM_CONTAINER_ID ? `https://www.googletagmanager.com/gtm.js?id=${GTM_CONTAINER_ID}` : '';
 // Lets search engines show full-size image previews and unbounded snippets.
 const INDEX_DIRECTIVES = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
