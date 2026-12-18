@@ -42,22 +42,6 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 | `edit_messages` | Replaces the text of your own text messages. Takes `items`, 1 to 10, each `{chat, message_id, text}`. The assistant must ask you first. |
 | `unlink` | Logs the device out of WhatsApp and deletes your data on the server. The assistant must ask you first. |
 
-`send_messages` details:
-
-- Up to 10 items per call. Messages of one account go out at least 2 seconds apart, so a full call takes about 20 seconds.
-- Each account may send 60 messages per hour and 200 per day. The server also caps the total it sends: 1000 per hour and 5000 per day by default (`GLOBAL_SEND_PER_HOUR`, `GLOBAL_SEND_PER_DAY`). These counts are held in memory and reset on restart.
-- `to` is a chat id from the read tools, or a phone number with its country code. A recipient that is not one of your chats, contacts or groups is refused.
-- Every item gets its own result (`sent`, `failed`, `not_sent` or `duplicate`), never all or nothing. An item with a `ref` already used in the last 6 hours is not sent again, so retrying a timed-out call with the same refs cannot send twice.
-- Text only: no media. Sending sets no online or typing state and marks nothing as read.
-- `reply_to` quotes a message of the same chat that the server still holds in memory: read the chat first and pass the message id. `mentions` works in groups only: pass 1 to 20 member ids from `list_group_members`, and write `@` followed by the number part of each id in the text. A mention check reads the group's members and stores them, as `list_group_members` does.
-
-`revoke_messages` and `edit_messages` details:
-
-- They change only your own messages, which the server must still hold in memory: read the chat first, then pass the message id. Up to 10 items per call, paced, counted in your send quotas and refused like sending in read-only mode.
-- A deletion works for about 2 days after sending; the server refuses messages older than 47 hours. An edit works up to 18 minutes after sending (WhatsApp allows 20; the server keeps a margin), for text messages only.
-- Recipients see "This message was deleted" in place of a deleted message, and an "Edited" label on an edited one. Neither removes every trace: notification previews and backups on their phones can keep the old text.
-- A server can run read-only (`READ_ONLY=true`): `send_messages`, `revoke_messages` and `edit_messages` are then hidden and refused, except for the accounts in `READ_ONLY_ALLOWLIST`. After linking, you choose Read only or Read and write; Read and write is offered only to accounts that may send. `connection_status` tells you whether sending is enabled for your account.
-
 ## 🚀 Getting started
 
 ### 1. Connect Claude and ChatGPT
@@ -89,10 +73,8 @@ Available plans change often: check OpenAI's documentation before you start.
 ## 😰 Known limits
 
 - **No search and no old history.** The server keeps no message store. It reads the messages it received while connected, plus what your phone returns when asked, and the phone must be online and can take about 20 seconds to answer.
-- **A restart or an idle disconnect empties the memory.** Right after the server reconnects, the first page of a chat can lack the newest messages: the result then says `may_be_stale`. An open subscription (below) keeps your session connected, so it is not idle.
-- **Subscriptions need a client that supports them.** An assistant can wait for new messages in one chat, or in every chat, instead of polling: it subscribes to the resource and reads the chat when notified. Only clients speaking MCP 2026-07-28 or later can; the notification holds no message text.
-- **Rate limits.** Each user has a per-minute budget of reads and of writes, set by the operator (defaults in [Self-hosting](docs/self-hosting.md#configuration)), and the instance shares one budget of WhatsApp requests. Over a limit, the tool returns "rate limited, retry after N s", or a partial answer that says so.
-- **Session death.** If you remove the device on your phone, or WhatsApp logs it out or bans the account, the server deletes the session and your data, and every tool asks you to link again.
+- **A restart empties the memory.** Right after the server reconnects, the first page of a chat can lack the newest messages: the result then says `may_be_stale`. An open subscription (below) keeps your session connected, so it is not idle.
+- **Subscriptions need a MCP client that supports them.** An assistant can wait for new messages in one chat, or in every chat, instead of polling: it subscribes to the resource and reads the chat when notified. Only clients speaking MCP 2026-07-28 or later can; the notification holds no message text.
 
 ## 👮 Security
 
