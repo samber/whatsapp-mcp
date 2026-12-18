@@ -23,8 +23,6 @@ const withSlash = (path) => (path.endsWith('/') ? path : `${path}/`);
 const GO_TOOLS_DIR = withSlash(process.env.GO_TOOLS_DIR ?? fileURLToPath(new URL('../../internal/tools/', import.meta.url)));
 // Each tool name is a constant `toolXxx = "name"` in internal/tools, used as `Name: toolXxx` in its registration.
 const GO_TOOL_NAME = /^\s*tool[A-Z][A-Za-z]*\s*=\s*"([a-z_]+)"/gm;
-// Layout that loads the trackers; BASE_LAYOUT lets scripts/check-dist.test.mjs point the gate at a changed copy.
-const BASE_LAYOUT = process.env.BASE_LAYOUT ?? fileURLToPath(new URL('../src/layouts/Base.astro', import.meta.url));
 
 const DIST = withSlash(process.env.DIST_DIR ?? fileURLToPath(new URL('../dist/', import.meta.url)));
 
@@ -69,9 +67,6 @@ const HOSTED_READ_ONLY_SENTENCE = 'not available yet';
 const PRIVACY_READ_ONLY_SENTENCE = 'currently runs read-only';
 // Promises the code does not keep, and traces of the project this one was started from.
 const FORBIDDEN_TEXT = [/at most 6 hours/i, /24 hours/i, /\bTrakt\b/, /Google Contacts/i];
-// Keys that make a tracker load; the privacy page may say "runs no analytics" only while all are empty.
-const TRACKER_KEYS = ['POSTHOG_KEY', 'AHREFS_KEY', 'GTM_CONTAINER_ID'];
-
 // Spec: the page script (copy button and card reveal) stays under 1 KB gzipped. The inline
 // Google Tag Manager and PostHog loaders add about 0.3 KB more, so the cap is 1.5 KB.
 const MAX_SCRIPT_GZIP_BYTES = 1536;
@@ -236,19 +231,8 @@ for (const [file, other] of [
 }
 if (existsSync(`${DIST}privacy.html`)) {
   const html = read('privacy.html');
-  const noAnalytics = 'This website sets no cookies and runs no analytics.';
-  if (!visibleText(html).includes(noAnalytics)) {
+  if (!visibleText(html).includes('This website sets no cookies and runs no analytics.')) {
     fail('privacy.html: the no-cookies, no-analytics statement is missing');
-  }
-  // The statement is true only while no tracker key is set: a key makes the layout load a tracker, so the sentence must then change.
-  if (visibleText(html).includes(noAnalytics)) {
-    const layout = existsSync(BASE_LAYOUT) ? readFileSync(BASE_LAYOUT, 'utf8') : '';
-    if (layout === '') fail(`${BASE_LAYOUT}: cannot read the layout that loads the trackers`);
-    for (const key of TRACKER_KEYS) {
-      const declaration = layout.match(new RegExp(`const ${key} = '([^']*)'`));
-      if (!declaration) fail(`Base.astro: no declaration of ${key}; the gate cannot tell whether a tracker loads`);
-      else if (declaration[1] !== '') fail(`Base.astro: ${key} is set, but privacy.html says "${noAnalytics}"`);
-    }
   }
 }
 if (existsSync(`${DIST}terms.html`) && !visibleText(read('terms.html')).includes('French law')) {

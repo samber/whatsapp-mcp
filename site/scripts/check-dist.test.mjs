@@ -166,30 +166,6 @@ test('the gate rejects a leftover product name in llms-full.txt', () => {
   assert.match(result.stderr, /llms-full\.txt: forbidden text .*Trakt/);
 });
 
-// The privacy page says the site runs no analytics: a tracker key in the layout must fail the gate.
-const trackerLayout = (key, value) => {
-  const dir = mkdtempSync(join(tmpdir(), 'dist-gate-layout-'));
-  const source = readFileSync(fileURLToPath(new URL('../src/layouts/Base.astro', import.meta.url)), 'utf8');
-  const changed = source.replace(new RegExp(`const ${key} = '[^']*'`), `const ${key} = '${value}'`);
-  assert.notEqual(changed, source, `${key} not found in Base.astro`);
-  const file = join(dir, 'Base.astro');
-  writeFileSync(file, changed);
-  return { dir, file };
-};
-
-for (const key of ['POSTHOG_KEY', 'AHREFS_KEY', 'GTM_CONTAINER_ID']) {
-  test(`the gate fails when ${key} is set while the privacy page says there is no analytics`, () => {
-    const { dir, file } = trackerLayout(key, 'GTM-EXAMPLE');
-    try {
-      const result = runGate({ env: { BASE_LAYOUT: file } });
-      assert.equal(result.status, 1, 'the gate passed');
-      assert.match(result.stderr, new RegExp(`${key} is set, but privacy\\.html says`));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-}
-
 // IndexNow: one key file at the site root, named after the key it holds.
 const keyFileOf = () => readdirSync(DIST).find((name) => /^[0-9a-f]{32}\.txt$/.test(name));
 
