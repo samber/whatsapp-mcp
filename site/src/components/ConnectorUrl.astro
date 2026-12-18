@@ -1,4 +1,5 @@
 ---
+import { siClaude, siClaudecode, siCursor, siMistralai } from 'simple-icons';
 import { MCP_URL } from '../data/site';
 
 type Props = {
@@ -14,6 +15,125 @@ const labelId = labelledBy ?? `${id}-label`;
 // The URL is split for reading: the scheme is dimmed, the host stands out. Copy and
 // selection still take the full URL.
 const { protocol, host, pathname } = new URL(MCP_URL);
+
+// Server name used in the CLI commands below.
+const SERVER_NAME = 'whatsapp';
+// Name of the service as the assistants' forms show it.
+const DISPLAY_NAME = 'WhatsApp';
+// Mistral Vibe refuses spaces in a connector name.
+const MISTRAL_NAME = 'WhatsApp';
+// Last step of every dialog: the sign-in that follows the connection.
+const SIGN_IN_STEP = 'Read the warning, then scan the QR code or enter the linking code in WhatsApp, under Linked devices.';
+
+type Client = {
+  key: string;
+  label: string;
+  /** SVG path on a 24x24 grid, filled with the text colour. */
+  iconPath: string;
+  /** Brand colour of the assistant, applied to its icon and hover border. */
+  brand: string;
+  title: string;
+  steps: string[];
+  /** Command the user copies; absent when the client is set up in its settings screens. */
+  command?: string;
+};
+
+// Brand colours with no simple-icons entry: ChatGPT's green and Codex's blue-violet.
+const CHATGPT_GREEN = '#10a37f';
+const CODEX_BLUE = '#4f5bff';
+
+// A step is plain text with `code` and [label](https://url) pieces.
+const STEP_TOKEN = /(`[^`]+`|\[[^\]]+\]\(https:\/\/[^)\s]+\))/;
+const LINK = /^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/;
+
+const CLIENTS: Client[] = [
+  {
+    key: 'chatgpt',
+    label: 'ChatGPT',
+    // Speech bubble: generic, not OpenAI's logo.
+    brand: CHATGPT_GREEN,
+    iconPath: 'M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1 4v2h14V7H5Zm0 4v2h9v-2H5Z',
+    title: 'Add to ChatGPT',
+    steps: [
+      'Open [ChatGPT](https://chatgpt.com), then Settings. Personal account: Security and login. Workspace: Apps, then Advanced settings.',
+      'Turn on Developer mode. It needs a paid plan; a workspace admin may have to allow it first.',
+      'Open [Plugins](https://chatgpt.com/plugins), click +, then Create MCP App.',
+      `Name it \`${DISPLAY_NAME}\`, paste the connector URL as the MCP server URL, and set authentication to OAuth.`,
+      'Click Create.',
+      SIGN_IN_STEP,
+    ],
+  },
+  {
+    key: 'claude',
+    label: 'Claude',
+    brand: `#${siClaude.hex}`,
+    iconPath: siClaude.path,
+    title: 'Add to Claude',
+    steps: [
+      'Open [Claude](https://claude.ai/settings/connectors), then Settings, then Connectors.',
+      'Click Add custom connector.',
+      `Name it \`${DISPLAY_NAME}\` and paste the connector URL.`,
+      'Click Add, then Connect.',
+      SIGN_IN_STEP,
+    ],
+  },
+  {
+    key: 'mistral-vibe',
+    label: 'Mistral Vibe',
+    brand: `#${siMistralai.hex}`,
+    iconPath: siMistralai.path,
+    title: 'Add to Mistral Vibe',
+    steps: [
+      'Open [Mistral Vibe](https://chat.mistral.ai), go to Work, then Connectors. Adding a connector needs the workspace admin; on a personal plan that is you.',
+      'Click Add Connector, then the Custom MCP Connector tab.',
+      `Name it \`${MISTRAL_NAME}\` (no spaces) and paste the connector URL as the server URL.`,
+      'Click Connect.',
+      SIGN_IN_STEP,
+    ],
+  },
+  {
+    key: 'codex',
+    label: 'Codex',
+    // Terminal prompt: generic, not OpenAI's logo.
+    brand: CODEX_BLUE,
+    iconPath: 'M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3.3 4.3L5 9.6 7.4 12 5 14.4l1.3 1.3L10 12 6.3 8.3ZM11 15v1.8h6V15h-6Z',
+    title: 'Add to Codex',
+    steps: [
+      'Run this command in a terminal.',
+      `Run \`codex mcp login ${SERVER_NAME}\`. A browser window opens.`,
+      SIGN_IN_STEP,
+    ],
+    command: `codex mcp add ${SERVER_NAME} --url ${MCP_URL}`,
+  },
+  {
+    key: 'claude-code',
+    label: 'Claude Code',
+    brand: `#${siClaudecode.hex}`,
+    iconPath: siClaudecode.path,
+    title: 'Add to Claude Code',
+    steps: [
+      'Run this command in a terminal.',
+      `Start Claude Code and type \`/mcp\`, then pick \`${SERVER_NAME}\` and choose Authenticate.`,
+      SIGN_IN_STEP,
+    ],
+    command: `claude mcp add --transport http ${SERVER_NAME} ${MCP_URL}`,
+  },
+  {
+    key: 'cursor',
+    label: 'Cursor',
+    // Cursor's logo is black: follow the page ink so it stays visible in dark mode.
+    brand: 'var(--ink)',
+    iconPath: siCursor.path,
+    title: 'Add to Cursor',
+    steps: [
+      'Open Cursor Settings, then Tools & MCP, then Add Custom MCP. This opens mcp.json.',
+      'Paste this entry inside mcp.json and save.',
+      `Click Connect next to \`${SERVER_NAME}\` in the MCP list.`,
+      SIGN_IN_STEP,
+    ],
+    command: JSON.stringify({ mcpServers: { [SERVER_NAME]: { url: MCP_URL } } }),
+  },
+];
 ---
 
 <div class="connector" role="group" aria-labelledby={labelId} data-copy-root>
@@ -25,6 +145,67 @@ const { protocol, host, pathname } = new URL(MCP_URL);
     <!-- Shown by the script below: without JavaScript the URL is still selectable text. -->
     <button type="button" class="button copy" data-copy-button hidden>Copy</button>
   </div>
+  <ul class="installs" aria-label="Install in an assistant">
+    {
+      CLIENTS.map((client) => (
+        <li>
+          <button type="button" class="button ghost install" style={`--brand: ${client.brand}`} data-open={`${id}-${client.key}`}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">
+              <path d={client.iconPath} />
+            </svg>
+            {client.label}
+          </button>
+        </li>
+      ))
+    }
+  </ul>
+  {
+    CLIENTS.map((client) => (
+      <dialog id={`${id}-${client.key}`} class="modal" aria-labelledby={`${id}-${client.key}-title`}>
+        <h3 id={`${id}-${client.key}-title`}>{client.title}</h3>
+        <ol>
+          {/* Text between backticks renders as code; [label](url) renders as an external link. */}
+          {client.steps.map((step) => (
+            <li>
+              {step.split(STEP_TOKEN).map((part) => {
+                const link = LINK.exec(part);
+                if (link)
+                  return (
+                    <a href={link[2]} target="_blank" rel="noopener noreferrer">
+                      {link[1]}
+                      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+                      </svg>
+                      <span class="visually-hidden"> (opens in a new tab)</span>
+                    </a>
+                  );
+                return part.startsWith('`') ? <code>{part.slice(1, -1)}</code> : part;
+              })}
+            </li>
+          ))}
+        </ol>
+        {client.command && (
+          <div class="command">
+            <code>{client.command}</code>
+            <button type="button" class="button copy-command" data-copy-value={client.command}>
+              Copy
+            </button>
+          </div>
+        )}
+        {!client.command && (
+          <div class="command">
+            <code>{MCP_URL}</code>
+            <button type="button" class="button copy-command" data-copy-value={MCP_URL}>
+              Copy URL
+            </button>
+          </div>
+        )}
+        <form method="dialog">
+          <button class="button ghost">Close</button>
+        </form>
+      </dialog>
+    ))
+  }
   <!-- Screen readers only: sighted users see the button label switch to "Copied". -->
   <p class="visually-hidden" role="status" aria-live="polite" data-copy-status></p>
 </div>
@@ -32,6 +213,28 @@ const { protocol, host, pathname } = new URL(MCP_URL);
 <script>
   import { trackEvent } from '../scripts/analytics.ts';
   import { copyText } from '../scripts/copy.ts';
+
+  // Install buttons open the instructions of one assistant in a native dialog.
+  for (const opener of document.querySelectorAll<HTMLElement>('[data-open]')) {
+    opener.addEventListener('click', () => {
+      (document.getElementById(opener.dataset.open ?? '') as HTMLDialogElement | null)?.showModal();
+    });
+  }
+  // A click on the backdrop closes the dialog.
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog.modal')) {
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+  }
+  // Copy buttons inside the dialogs copy the URL or the command next to them.
+  for (const copy of document.querySelectorAll<HTMLButtonElement>('[data-copy-value]')) {
+    const label = copy.textContent;
+    copy.addEventListener('click', async () => {
+      const result = await copyText(copy.dataset.copyValue ?? '', navigator.clipboard);
+      copy.textContent = result === 'copied' ? 'Copied' : 'Select and copy';
+      setTimeout(() => (copy.textContent = label), 2000);
+    });
+  }
 
   const COPIED_LABEL_MS = 2000;
 
@@ -116,6 +319,96 @@ const { protocol, host, pathname } = new URL(MCP_URL);
   .copy {
     min-height: 2.75rem;
     padding-inline: 1.2rem;
+  }
+
+  /* Three equal columns, two lines: the grid spans the width of the URL box. Two columns on narrow screens. */
+  .installs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .install {
+    width: 100%;
+  }
+
+  /* The icon carries the brand colour; the border follows it on hover and focus. */
+  .install svg {
+    color: var(--brand);
+  }
+
+  .install:hover,
+  .install:focus-visible {
+    border-color: var(--brand);
+  }
+
+  @media (max-width: 36rem) {
+    .installs {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  .modal {
+    width: min(34rem, calc(100vw - 2rem));
+    padding: var(--space-5, 1.5rem);
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .modal::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+
+  .modal h3 {
+    margin: 0 0 var(--space-3);
+  }
+
+  .modal ol {
+    margin: 0 0 var(--space-3);
+    padding-left: 1.25rem;
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .command {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+    padding: 0.5rem 0.5rem 0.5rem 0.9rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+  }
+
+  .modal li a {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.25em;
+    font-weight: 600;
+  }
+
+  .modal li a svg {
+    align-self: center;
+  }
+
+  .modal li code {
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: var(--line);
+    font-size: 0.85em;
+  }
+
+  .command code {
+    flex: 1 1 14rem;
+    overflow-wrap: anywhere;
+    font-size: 0.85rem;
   }
 
   .copy[hidden] {

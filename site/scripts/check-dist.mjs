@@ -53,6 +53,10 @@ const ALLOWED_HOSTS = new Set([
   'hogpost3.samber.dev',
   // Ahrefs Web Analytics, loaded on every page at the owner's request.
   'analytics.ahrefs.com',
+  // Assistants' own pages, linked from the install dialogs (outbound links only).
+  'claude.ai',
+  'chatgpt.com',
+  'chat.mistral.ai',
 ]);
 
 const PRODUCT_NAME = 'WhatsApp MCP';
