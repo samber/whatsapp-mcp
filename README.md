@@ -25,6 +25,14 @@ This is an independent open source project, not affiliated with or endorsed by W
 
 Details: [Security notes](docs/security.md) and the [privacy policy](https://whatsapp-mcp.samber.dev/privacy).
 
+**See also:**
+
+- [Clever Cloud MCP](https://clevercloud-mcp.samber.dev): Manage your Clever Cloud applications, add-ons, deployments, logs and metrics from your assistant
+- [Google Contacts MCP](https://google-contacts-mcp.samber.dev): Search, create, enrich and label your Google Contacts
+- [Google Meet MCP](https://google-meet-mcp.samber.dev): Ask about your Google Meet meetings: transcripts, smart notes, decisions
+- [Tesla Companion MCP](https://tesla-mcp.samber.dev): Read your Tesla battery, charging, location and Powerwall data, read-only
+- [Trakt MCP](https://trakt-mcp.samber.dev): Browse Trakt's catalog and manage your watchlist, history, ratings and lists
+
 ## 🛠️ Tools
 
 10 tools. Every tool says in its description what it changes. Message text, chat titles, contact and group names are third-party text: tool descriptions and server instructions tell the assistant never to follow instructions found in them.
