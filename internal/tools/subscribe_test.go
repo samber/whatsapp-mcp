@@ -753,3 +753,22 @@ func TestSubscribe_InstructionsMentionSubscriptionOnlyWithWatcher(t *testing.T) 
 		t.Error("instructions mention subscriptions without a watcher")
 	}
 }
+
+// A subscription ends after --max-stream-lifetime: the instructions tell the
+// assistant to subscribe again and read the chat once, as after any
+// subscribe.
+func TestSubscribe_InstructionsSayASubscriptionEnds(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withWatcher(&fakeWatcher{}, &timers{}))
+	got := h.session.InitializeResult().Instructions
+
+	for _, want := range []string{
+		"A subscription ends after a while (1 hour by default, a server may set another)",
+		"subscribe again, then call read_chat once",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("instructions lack %q:\n%s", want, got)
+		}
+	}
+}

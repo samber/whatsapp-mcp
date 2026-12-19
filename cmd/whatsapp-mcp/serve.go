@@ -331,6 +331,7 @@ func newApp(d appDeps) (*app, error) {
 	deps.Sessions, deps.Accounts, deps.Store, deps.Limiter = d.sessions, d.accounts, d.st, lim
 	deps.Watches = d.watches
 	deps.MaxInFlightRequests = d.cfg.MaxInFlightRequests
+	deps.MaxInFlightStreams, deps.MaxStreamLifetime = d.cfg.MaxInFlightStreams, d.cfg.MaxStreamLifetime
 	deps.Verifier, deps.ResourceMetadataURL = authSrv.Verifier(), authSrv.ResourceMetadataURL()
 	deps.Version, deps.Logger, deps.Metrics, deps.Draining = appVersion(), d.log, d.metrics, d.draining
 	deps.AccountJIDs = accountJIDs(d.st)
