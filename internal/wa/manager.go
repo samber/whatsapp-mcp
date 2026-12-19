@@ -691,15 +691,28 @@ func (m *Manager) Status(ctx context.Context, userID string) (Status, error) {
 // pairings of one account keep only the newer device. It may exceed the live
 // cap: refusing would waste a pairing the user just completed.
 func (m *Manager) Adopt(ctx context.Context, userID string, c client) error {
-	return m.adopt(ctx, userID, "", c)
+	_, err := m.adopt(ctx, userID, "", c)
+	return err
+}
+
+// AdoptResult tells what an adoption learned about the device it replaced.
+type AdoptResult struct {
+	// PreviousDeviceRemoved: the previous device had no live session and the
+	// login of its stored keys was answered with a logout, so the phone had
+	// already removed it from its Linked devices while the server saw nothing.
+	// It is false for every other outcome: a device logged out normally, one
+	// that could not be reached, one whose rows are gone, a first pairing.
+	PreviousDeviceRemoved bool
 }
 
 // adopt is Adopt plus prevDevice, the device the user paired before ("" for
 // none). With no live session to replace, that device is logged out by
 // connecting it, so the phone's Linked devices list keeps only the new one.
-func (m *Manager) adopt(ctx context.Context, userID, prevDevice string, c client) error {
+func (m *Manager) adopt(ctx context.Context, userID, prevDevice string, c client) (AdoptResult, error) {
+	var res AdoptResult
+
 	if m.draining() {
-		return ErrShuttingDown
+		return res, ErrShuttingDown
 	}
 
 	c = meter(c, m.hooks.UpstreamRequest)
@@ -713,7 +726,7 @@ func (m *Manager) adopt(ctx context.Context, userID, prevDevice string, c client
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return ErrShuttingDown
+		return res, ErrShuttingDown
 	}
 
 	old := m.live[userID]
@@ -736,17 +749,20 @@ func (m *Manager) adopt(ctx context.Context, userID, prevDevice string, c client
 			oc.Disconnect()
 		}
 	} else if prevDevice != "" {
-		m.logoutIdleDevice(ctx, userID, prevDevice)
+		res.PreviousDeviceRemoved = m.logoutIdleDevice(ctx, userID, prevDevice)
 	}
 
-	return nil
+	return res, nil
 }
 
 // logoutIdleDevice logs out device devJID, which has no live session (idle
 // disconnect, server restart), within LogoutWait. A failure is only logged:
 // the new pairing already succeeded, and the phone may keep listing the old
-// device until the user removes it.
-func (m *Manager) logoutIdleDevice(ctx context.Context, userID, devJID string) {
+// device until the user removes it. It reports whether the phone had already
+// removed the device (ErrDeviceAlreadyUnlinked), which is a session death the
+// server missed. Rows already gone (ErrNeedsPairing), a failed dial and a
+// timeout prove nothing about the phone: false.
+func (m *Manager) logoutIdleDevice(ctx context.Context, userID, devJID string) (removedOnPhone bool) {
 	logoutCtx, cancel := context.WithTimeout(ctx, m.cfg.LogoutWait)
 	defer cancel()
 
@@ -756,18 +772,24 @@ func (m *Manager) logoutIdleDevice(ctx context.Context, userID, devJID string) {
 	}
 
 	// The phone already removed it, or its rows are gone: nothing is listed.
-	if err == nil || errors.Is(err, ErrDeviceAlreadyUnlinked) || errors.Is(err, ErrNeedsPairing) {
-		return
+	if errors.Is(err, ErrDeviceAlreadyUnlinked) {
+		return true
+	}
+
+	if err == nil || errors.Is(err, ErrNeedsPairing) {
+		return false
 	}
 
 	// Only the error's type: whatsmeow's errors can name the device.
 	m.log.WarnContext(ctx, "logout of the replaced idle device failed, the phone may still list it",
 		slog.String("user_id", userID), slog.String("error_type", logerr.Type(err)))
+
+	return false
 }
 
 // AdoptWhatsmeow is Adopt for a client built with NewClient. prevDevice is the
 // device JID the user paired before, "" for none.
-func (m *Manager) AdoptWhatsmeow(ctx context.Context, userID, prevDevice string, cli *whatsmeow.Client) error {
+func (m *Manager) AdoptWhatsmeow(ctx context.Context, userID, prevDevice string, cli *whatsmeow.Client) (AdoptResult, error) {
 	return m.adopt(ctx, userID, prevDevice, whatsmeowClient{cli: cli})
 }
 

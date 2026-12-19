@@ -126,6 +126,7 @@ type userStore interface {
 	Scopes(ctx context.Context, userID, clientID string) ([]string, error)
 	SetScopes(ctx context.Context, userID, clientID string, scopes []string) error
 	DeleteClientScopes(ctx context.Context, userID, clientID string) error
+	EndOtherClients(ctx context.Context, userID, exceptClientID string) (int, error)
 	SetDevice(ctx context.Context, userID, deviceJID string) (string, error)
 	CompareAndSetDevice(ctx context.Context, userID, expected, device string) (bool, error)
 	DeleteDevice(ctx context.Context, deviceJID string) error
@@ -166,6 +167,11 @@ type Deps struct {
 	// NewPairingClient opens a new pairing client, one per pairing start.
 	// Required.
 	NewPairingClient func() (PairingClient, error)
+	// OtherClientsEnded runs after a pairing found the account's previous
+	// device already removed on the phone and tried to end the other MCP
+	// clients: n clients were ended (or found), err is nil when the grants
+	// are fully revoked. For a metric; nullable.
+	OtherClientsEnded func(n int, err error)
 	// WaitlistSignup runs once per accepted waitlist submission; nullable.
 	WaitlistSignup func()
 	// PhoneCodeRefused runs once per refused linking-code request with a
@@ -244,6 +250,12 @@ type Upstream struct {
 	phoneSecret []byte
 	log         *slog.Logger
 	now         func() time.Time
+	// onOthersEnded runs after each repair that tried to end the other
+	// clients of a user; nullable.
+	onOthersEnded func(n int, err error)
+	// endRetryWait is the wait before the first retry of that repair, doubled
+	// for the next; tests set it to zero.
+	endRetryWait time.Duration
 	// signups is the global waitlist bucket.
 	signups *rate.Limiter
 
@@ -304,7 +316,7 @@ func New(d Deps) *Upstream {
 		onSignup: d.WaitlistSignup, users: users, proxyHeader: d.TrustedProxyHeader,
 		phoneRefused: d.PhoneCodeRefused, phoneSecret: secret,
 		phoneCodes: rate.NewLimiter(rate.Every(time.Minute/phoneCodesPerMinute), phoneCodeBurst),
-		log:        d.Log, now: d.Now,
+		log:        d.Log, now: d.Now, endRetryWait: endRetryWait, onOthersEnded: d.OtherClientsEnded,
 		signups:        rate.NewLimiter(rate.Every(time.Minute/waitlistPerMinute), waitlistPerMinute),
 		slots:          make(map[string]*slot),
 		phoneCooldowns: make(map[[sha256.Size]byte]time.Time),

@@ -23,6 +23,9 @@ import (
 // labelResult is the result label of the upstream request metric.
 const labelResult = "result"
 
+// otherLabel is the catch-all label value of the fixed sets.
+const otherLabel = "other"
+
 const metricsTestKeys = "A:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 // sampleOf returns the value of the sample of family name whose labels are
@@ -252,4 +255,33 @@ func TestMeteredPairing_CountsPairRequests(t *testing.T) {
 
 	got, _ = sampleOf(t, reg, "upstream_requests_total", map[string]string{"op": opPair, labelResult: wa.ResultError})
 	assert.InDelta(t, 1, got, 0)
+}
+
+// TestPairingDeps_RepairCountedInTheClientEndFamily: a repair counts each
+// client it ended as revoked_on_repair and a failed one as repair_failed, in
+// client_disconnects_total, with no label value outside the fixed set.
+func TestPairingDeps_RepairCountedInTheClientEndFamily(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+
+	var d waauth.Deps
+
+	instrumentPairing(&d, obs.NewMetrics(reg))
+
+	require.NotNil(t, d.OtherClientsEnded)
+
+	d.OtherClientsEnded(2, nil)
+	d.OtherClientsEnded(1, errors.New("tokens"))
+
+	got, ok := sampleOf(t, reg, "client_disconnects_total", map[string]string{labelResult: "revoked_on_repair"})
+	require.True(t, ok)
+	assert.InDelta(t, 3, got, 0)
+
+	got, ok = sampleOf(t, reg, "client_disconnects_total", map[string]string{labelResult: "repair_failed"})
+	require.True(t, ok)
+	assert.InDelta(t, 1, got, 0)
+
+	_, other := sampleOf(t, reg, "client_disconnects_total", map[string]string{labelResult: otherLabel})
+	assert.False(t, other, "the repair results are in the fixed set")
 }

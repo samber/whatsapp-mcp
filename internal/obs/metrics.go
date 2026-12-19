@@ -47,9 +47,12 @@ var (
 	// undecryptableKinds are the kinds of unreadable message (wa.UndecryptableFailed,
 	// wa.UndecryptableUnavailable).
 	undecryptableKinds = []string{"undecryptable", "unavailable", labelOther}
-	// clientEnds are what the end of an MCP client's last token did to its
-	// user: kept it (another client holds it), unlinked it, or failed.
-	clientEnds = []string{"kept", "unlinked", "error", labelOther}
+	// clientEnds are what the end of an MCP client did: its last token went
+	// and it kept the user (another client holds it), unlinked it, or failed;
+	// or a new pairing found the previous device removed on the phone and
+	// revoked the client's grant (revoked_on_repair, one per client), or could
+	// not (repair_failed, one per pairing).
+	clientEnds = []string{"kept", "unlinked", "error", "revoked_on_repair", "repair_failed", labelOther}
 	// phoneRefusals are why a linking-code request was refused.
 	phoneRefusals = []string{"rate", "cooldown", "full", labelOther}
 )
@@ -394,8 +397,8 @@ func (m *Metrics) Undecryptable(kind string) {
 	m.undecryptable.WithLabelValues(fixed(kind, undecryptableKinds, labelOther)).Inc()
 }
 
-// ClientEnded records one MCP client that lost its last token, by what it
-// did to its user: result is kept, unlinked or error.
+// ClientEnded records one MCP client that lost its grant, by what happened:
+// result is kept, unlinked, error, revoked_on_repair or repair_failed.
 func (m *Metrics) ClientEnded(result string) {
 	if m == nil {
 		return
