@@ -39,6 +39,9 @@ const (
 	errInvalidRequest  = "invalid_request"
 	errAccessDenied    = "access_denied"
 	mediaTypeHTMLStart = "text/html"
+	// hostCookiePrefix is the cookie name prefix (RFC 6265bis) that browsers
+	// accept only from the host itself: Secure, Path=/, no Domain.
+	hostCookiePrefix = "__Host-"
 )
 
 // challengeOf is the S256 PKCE challenge of verifier.
@@ -472,6 +475,51 @@ func caseCSRFCookieRequired(t *testing.T, f Factory) {
 
 	stranger := NewBrowser(t, c.srv.URL)
 	wantPage(t, stranger.Follow(upstream), http.StatusBadRequest)
+}
+
+// caseBindingCookieHostOnly pins the attributes of the binding cookie. The
+// __Host- prefix makes browsers refuse it from any other host: a sibling or
+// parent host cannot plant a value of its own in the user's browser. A cookie
+// under the name without the prefix, which such a host can set, binds nothing.
+func caseBindingCookieHostOnly(t *testing.T, f Factory) {
+	t.Helper()
+
+	c := newFlowClient(t, f)
+	b := NewBrowser(t, c.srv.URL)
+
+	consent := c.authorize(b, c.params())
+	wantConsent(t, consent)
+
+	cookies := (&http.Response{Header: consent.Header}).Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("consent page set %d cookies, want the binding cookie alone", len(cookies))
+	}
+
+	binding := cookies[0]
+
+	if !strings.HasPrefix(binding.Name, hostCookiePrefix) {
+		t.Errorf("binding cookie name = %q, want the %s prefix", binding.Name, hostCookiePrefix)
+	}
+
+	// The three conditions browsers put on a __Host- cookie; one missing and
+	// they drop it.
+	if binding.Path != "/" || binding.Domain != "" || !binding.Secure {
+		t.Errorf("binding cookie Path=%q Domain=%q Secure=%t, want Path=/, no Domain, Secure",
+			binding.Path, binding.Domain, binding.Secure)
+	}
+
+	if !binding.HttpOnly || binding.SameSite != http.SameSiteLaxMode {
+		t.Errorf("binding cookie HttpOnly=%t SameSite=%d, want HttpOnly and Lax", binding.HttpOnly, binding.SameSite)
+	}
+
+	upstream := b.Consent(consent, ActionApprove)
+	if upstream.Location() == nil {
+		t.Fatalf("approval answer = %d, want a redirect to the upstream: %s", upstream.Status, upstream.Body)
+	}
+
+	planted := NewBrowser(t, c.srv.URL)
+	planted.cookies[strings.TrimPrefix(binding.Name, hostCookiePrefix)] = binding.Value
+	wantPage(t, planted.Follow(upstream), http.StatusBadRequest)
 }
 
 // caseResponseModeQueryAccepted sends response_mode=query, the mode of a

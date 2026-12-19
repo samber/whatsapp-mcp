@@ -23,11 +23,16 @@ const (
 
 	// csrfCookieName binds an MCP sign-in to the browser that started it. The
 	// app's kinds append "_" and the kind, so sign-ins of two kinds in one
-	// browser keep their own binding.
-	csrfCookieName = "mcpauth_csrf"
-	// cookiePath sends the binding cookie to the OAuth endpoints only: the
-	// consent form, the upstream callback and the app's step routes.
-	cookiePath = "/oauth"
+	// browser keep their own binding. Browsers accept a __Host- cookie from
+	// the host itself only (Secure, Path=/, no Domain): a sibling or parent
+	// host cannot plant its own value, which would hand the user's sign-in to
+	// the client of whoever planted it.
+	csrfCookieName = "__Host-mcpauth_csrf"
+	// cookiePath is the one path the __Host- prefix allows.
+	cookiePath = "/"
+	// routePrefix holds the OAuth endpoints, the upstream callback and the
+	// app's step routes: every path that reads the binding cookie.
+	routePrefix = "/oauth"
 
 	// Stages of a pending sign-in. Each id answers one step only, so an id
 	// seen at one step (the upstream state, say) is useless at another.
@@ -151,8 +156,9 @@ func unbindBrowser(w http.ResponseWriter, p *Pending) {
 }
 
 func setBindingCookie(w http.ResponseWriter, name, value string, maxAge int) {
-	// Always Secure. Browsers still accept Secure cookies on http://localhost
-	// (a secure context), except Safari, which drops them on plain http.
+	// Always Secure, and never a Domain: the __Host- prefix needs both.
+	// Browsers still accept Secure cookies on http://localhost (a secure
+	// context), except Safari, which drops them on plain http.
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    value,
@@ -167,10 +173,12 @@ func setBindingCookie(w http.ResponseWriter, name, value string, maxAge int) {
 }
 
 // boundToBrowser reports whether r comes from the browser that started p.
+// The host sets one binding cookie per kind, so a request carrying two was
+// tampered with and binds nothing.
 func boundToBrowser(r *http.Request, p *Pending) bool {
-	c, err := r.Cookie(bindingCookie(p.Kind))
+	cookies := r.CookiesNamed(bindingCookie(p.Kind))
 
-	return err == nil && equalSecret(c.Value, p.csrf)
+	return len(cookies) == 1 && equalSecret(cookies[0].Value, p.csrf)
 }
 
 func equalSecret(got, want string) bool {
