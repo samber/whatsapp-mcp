@@ -97,7 +97,28 @@ func openInner(t *testing.T) (*sqlstore.Container, string) {
 		t.Fatalf("WhatsmeowContainer: %v", err)
 	}
 
+	testLIDs.Store(c, st.AccountLIDs)
+
 	return c, path
+}
+
+// testLIDs maps a test container to the per-account LID store factory of its
+// database, so wrapTest wraps it the way OpenContainer does.
+var testLIDs sync.Map
+
+// wrapTest is securestore.WrapContainer with the account LID stores of inner's database.
+func wrapTest(inner *sqlstore.Container, kr *crypto.Keyring) *securestore.Container {
+	lids, ok := testLIDs.Load(inner)
+	if !ok {
+		panic("wrapTest: container not opened by openInner")
+	}
+
+	factory, ok := lids.(func(types.JID) wastore.LIDStore)
+	if !ok {
+		panic("wrapTest: registered LID factory has an unexpected type")
+	}
+
+	return securestore.WrapContainer(inner, kr, factory)
 }
 
 func deviceJID() types.JID {
@@ -131,7 +152,7 @@ func wrappedDevice(t *testing.T, kr *crypto.Keyring) (*wastore.Device, *securest
 	t.Helper()
 
 	inner, path := openInner(t)
-	c := securestore.WrapContainer(inner, kr)
+	c := wrapTest(inner, kr)
 
 	return saveNewDevice(t, c), c, path
 }
@@ -671,6 +692,10 @@ func assertWrapped(t *testing.T, label string, dev *wastore.Device) {
 	if dev.LIDs == nil {
 		t.Errorf("%s: dev.LIDs is nil", label)
 	}
+
+	if wc, ok := dev.Container.(*securestore.Container); ok && dev.LIDs == wastore.LIDStore(wc.LIDMap) {
+		t.Errorf("%s: dev.LIDs is whatsmeow's shared map", label)
+	}
 }
 
 func TestContainer_ReappliesWrapperAfterLoadAndSave(t *testing.T) {
@@ -713,11 +738,16 @@ func TestContainer_ReappliesWrapperAfterLoadAndSave(t *testing.T) {
 		t.Errorf("GetDevice(missing) = %v, %v; want nil, nil", missing, err)
 	}
 
-	// A device loaded without the wrapper (inner container) is wrapped by Apply.
+	// A device loaded without the wrapper (inner container) but pointed at the
+	// wrapper's container is wrapped by Apply.
 	inner, err := c.Container.GetDevice(ctx, deviceJID())
 	if err != nil || inner == nil {
 		t.Fatalf("inner GetDevice = %v, %v", inner, err)
 	}
+
+	inner.Container = c
+
+	requireSharedLIDs(t, c, inner)
 
 	if err := securestore.Apply(inner, kr); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -737,7 +767,7 @@ func TestContainer_NewDeviceUsesWrapper(t *testing.T) {
 
 	ctx := context.Background()
 	inner, _ := openInner(t)
-	c := securestore.WrapContainer(inner, testKeyring(t, newKey(t)))
+	c := wrapTest(inner, testKeyring(t, newKey(t)))
 
 	fresh, err := c.GetFirstDevice(ctx)
 	if err != nil {
@@ -769,7 +799,7 @@ func TestOpen_WrongKeyFails(t *testing.T) {
 		t.Fatalf("read file: %v", err)
 	}
 
-	other := securestore.WrapContainer(c.Container, testKeyring(t, newKey(t)))
+	other := wrapTest(c.Container, testKeyring(t, newKey(t)))
 
 	loaded, err := other.GetDevice(ctx, deviceJID())
 	if err != nil || loaded == nil {
@@ -841,5 +871,37 @@ func TestApply_ForeignStoreLeavesDeviceUnchanged(t *testing.T) {
 
 	if dev.Sessions != foreign || dev.LIDs != nil {
 		t.Errorf("stores changed: Sessions %T, LIDs %T", dev.Sessions, dev.LIDs)
+	}
+}
+
+// TestApply_BareContainerRefused: a device on whatsmeow's own container would
+// get no account LID store, so Apply refuses it and leaves it as it was.
+func TestApply_BareContainerRefused(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dev, c, _ := wrappedDevice(t, testKeyring(t, newKey(t)))
+
+	bare, err := c.Container.GetDevice(ctx, *dev.ID)
+	if err != nil || bare == nil {
+		t.Fatalf("GetDevice = %v, %v", bare, err)
+	}
+
+	if err := securestore.Apply(bare, testKeyring(t, newKey(t))); err == nil {
+		t.Fatal("Apply on a device of a bare whatsmeow container: err = nil, want refusal")
+	}
+
+	if bare.LIDs != wastore.LIDStore(c.LIDMap) || bare.Container != c.Container {
+		t.Error("a refused device was changed")
+	}
+}
+
+// requireSharedLIDs fails unless dev still holds whatsmeow's shared LID map,
+// the state Apply must fix.
+func requireSharedLIDs(t *testing.T, c *securestore.Container, dev *wastore.Device) {
+	t.Helper()
+
+	if dev.LIDs != wastore.LIDStore(c.LIDMap) {
+		t.Fatalf("the unwrapped device has LIDs %T, want whatsmeow's shared map (the case Apply must fix)", dev.LIDs)
 	}
 }

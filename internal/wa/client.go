@@ -80,7 +80,7 @@ func OpenContainer(st *store.Store, kr *crypto.Keyring, log *slog.Logger) (*secu
 		return nil, err
 	}
 
-	return securestore.WrapContainer(inner, kr), nil
+	return securestore.WrapContainer(inner, kr, st.AccountLIDs), nil
 }
 
 // NewClient builds the whatsmeow client of dev, the one constructor the app

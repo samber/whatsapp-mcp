@@ -82,7 +82,29 @@ func withAnchors(a anchorStore) fixtureOption {
 // withRawDevices hands the Manager whatsmeow's unwrapped container, so only the
 // Manager's own wrapping can make its devices encrypt.
 func withRawDevices() fixtureOption {
-	return func(_ *ManagerConfig, d *ManagerDeps, f *managerFixture) { d.Devices = f.raw }
+	return func(_ *ManagerConfig, d *ManagerDeps, f *managerFixture) {
+		d.Devices = rawDevices{raw: f.raw, wrapper: f.wrapped}
+	}
+}
+
+// rawDevices loads devices through whatsmeow's own container, so their stores
+// are whatsmeow's, not the wrapper's. They point at the wrapper's container, as
+// securestore.Apply requires (a device on a bare whatsmeow container is
+// refused: it has no per-account LID store to be given).
+type rawDevices struct {
+	raw     *sqlstore.Container
+	wrapper *securestore.Container
+}
+
+func (r rawDevices) GetDevice(ctx context.Context, jid types.JID) (*wastore.Device, error) {
+	dev, err := r.raw.GetDevice(ctx, jid)
+	if err != nil || dev == nil {
+		return dev, err
+	}
+
+	dev.Container = r.wrapper
+
+	return dev, nil
 }
 
 func newManagerFixture(t *testing.T, opts ...fixtureOption) *managerFixture {
@@ -1080,6 +1102,10 @@ func TestManager_DevicesUseSecureStore(t *testing.T) {
 	f.mu.Lock()
 	dev := f.devices[0]
 	f.mu.Unlock()
+
+	if dev.LIDs == nil || dev.LIDs == wastore.LIDStore(f.raw.LIDMap) {
+		t.Errorf("loaded device LIDs = %T, want the account's own store, not whatsmeow's shared map", dev.LIDs)
+	}
 
 	if _, ok := dev.Sessions.(*securestore.Store); !ok {
 		t.Errorf("loaded device sessions = %T, want *securestore.Store", dev.Sessions)

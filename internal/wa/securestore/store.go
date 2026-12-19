@@ -31,6 +31,10 @@ import (
 	"github.com/samber/whatsapp-mcp/internal/crypto"
 )
 
+// altTries is the most alternate spellings GetMessageSecret tries: the chat's,
+// the sender's, both.
+const altTries = 3
+
 // ErrUnreadable reports a stored secret that does not decrypt. The error
 // names the table and column, never the value or the row's address.
 var ErrUnreadable = errors.New("securestore: stored secret does not decrypt")
@@ -60,13 +64,19 @@ type Store struct {
 	*sqlstore.SQLStore
 
 	kr *crypto.Keyring
+	// lids is the account's own LID store, the one the device holds. The
+	// alternate-id lookups of GetMessageSecret and GetPrivacyToken go through
+	// it: whatsmeow's SQL for them reads its shared LID table instead.
+	lids wastore.LIDStore
 }
 
 var _ wastore.AllSessionSpecificStores = (*Store)(nil)
 
-// Wrap returns inner sealing and opening its secret columns with kr.
-func Wrap(inner *sqlstore.SQLStore, kr *crypto.Keyring) *Store {
-	return &Store{SQLStore: inner, kr: kr}
+// Wrap returns inner sealing and opening its secret columns with kr, and
+// resolving alternate ids (LID or phone number) through lids, the account's
+// own LID store.
+func Wrap(inner *sqlstore.SQLStore, kr *crypto.Keyring, lids wastore.LIDStore) *Store {
+	return &Store{SQLStore: inner, kr: kr, lids: lids}
 }
 
 // seal encrypts v for col. nil stays nil, so a missing value stays missing
@@ -250,11 +260,38 @@ func (s *Store) PutMessageSecret(ctx context.Context, chat, sender types.JID, id
 	return s.SQLStore.PutMessageSecret(ctx, chat, sender, id, ct)
 }
 
-// GetMessageSecret returns the decrypted secret and its real sender, nil when none.
+// altJID returns the other spelling of a user's id, the phone-number JID of a
+// LID or the LID of a phone-number JID, from the account's own pairs; the zero
+// JID when there is none or the id is of another kind (groups, bots).
+func (s *Store) altJID(ctx context.Context, jid types.JID) (types.JID, error) {
+	if s.lids == nil {
+		return types.JID{}, nil
+	}
+
+	switch jid.Server {
+	case types.DefaultUserServer:
+		return s.lids.GetLIDForPN(ctx, jid)
+	case types.HiddenUserServer:
+		return s.lids.GetPNForLID(ctx, jid)
+	default:
+		return types.JID{}, nil
+	}
+}
+
+// GetMessageSecret returns the decrypted secret and its real sender, nil when
+// none. A miss under the ids asked is retried under their alternate spellings
+// (LID or phone number) as whatsmeow's own SQL does, but through the account's
+// pairs: its SQL reads the database-wide LID table, which no account may.
 func (s *Store) GetMessageSecret(ctx context.Context, chat, sender types.JID, id types.MessageID) ([]byte, types.JID, error) {
 	v, realSender, err := s.SQLStore.GetMessageSecret(ctx, chat, sender, id)
 	if err != nil {
 		return nil, realSender, err
+	}
+
+	if v == nil {
+		if v, realSender, err = s.alternateMessageSecret(ctx, chat, sender, id); err != nil {
+			return nil, realSender, err
+		}
 	}
 
 	pt, err := open(s.kr, v, colMessageSecret)
@@ -263,6 +300,42 @@ func (s *Store) GetMessageSecret(ctx context.Context, chat, sender types.JID, id
 	}
 
 	return pt, realSender, nil
+}
+
+// alternateMessageSecret looks the secret up with the chat, the sender or both
+// replaced by their alternate spelling, as whatsmeow's SQL does with its map.
+func (s *Store) alternateMessageSecret(ctx context.Context, chat, sender types.JID, id types.MessageID) ([]byte, types.JID, error) {
+	chatAlt, err := s.altJID(ctx, chat.ToNonAD())
+	if err != nil {
+		return nil, types.EmptyJID, err
+	}
+
+	senderAlt, err := s.altJID(ctx, sender.ToNonAD())
+	if err != nil {
+		return nil, types.EmptyJID, err
+	}
+
+	tries := make([][2]types.JID, 0, altTries)
+	if !chatAlt.IsEmpty() {
+		tries = append(tries, [2]types.JID{chatAlt, sender})
+	}
+
+	if !senderAlt.IsEmpty() {
+		tries = append(tries, [2]types.JID{chat, senderAlt})
+	}
+
+	if !chatAlt.IsEmpty() && !senderAlt.IsEmpty() {
+		tries = append(tries, [2]types.JID{chatAlt, senderAlt})
+	}
+
+	for _, t := range tries {
+		v, realSender, err := s.SQLStore.GetMessageSecret(ctx, t[0], t[1], id)
+		if err != nil || v != nil {
+			return v, realSender, err
+		}
+	}
+
+	return nil, types.EmptyJID, nil
 }
 
 // PutPrivacyTokens stores the tokens encrypted; their timestamps stay in clear
@@ -283,11 +356,35 @@ func (s *Store) PutPrivacyTokens(ctx context.Context, tokens ...wastore.PrivacyT
 	return s.SQLStore.PutPrivacyTokens(ctx, sealed...)
 }
 
-// GetPrivacyToken returns the token for user with Token decrypted, nil when none.
+// GetPrivacyToken returns the token for user with Token decrypted, nil when
+// none. The token may be stored under the user's other spelling (LID or phone
+// number): both are read, through the account's own pairs, and the newer one
+// wins, as whatsmeow's SQL does with its database-wide map.
 func (s *Store) GetPrivacyToken(ctx context.Context, user types.JID) (*wastore.PrivacyToken, error) {
 	tok, err := s.SQLStore.GetPrivacyToken(ctx, user)
-	if err != nil || tok == nil {
-		return tok, err
+	if err != nil {
+		return nil, err
+	}
+
+	alt, err := s.altJID(ctx, user.ToNonAD())
+	if err != nil {
+		return nil, err
+	}
+
+	if !alt.IsEmpty() {
+		other, err := s.SQLStore.GetPrivacyToken(ctx, alt)
+		if err != nil {
+			return nil, err
+		}
+
+		if other != nil && (tok == nil || other.Timestamp.After(tok.Timestamp)) {
+			other.User = user.ToNonAD()
+			tok = other
+		}
+	}
+
+	if tok == nil {
+		return nil, nil
 	}
 
 	if tok.Token, err = open(s.kr, tok.Token, colPrivacyToken); err != nil {
