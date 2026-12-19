@@ -25,6 +25,7 @@ import (
 	"github.com/samber/whatsapp-mcp/internal/mcpauth"
 	"github.com/samber/whatsapp-mcp/internal/mcpauth/conformance"
 	"github.com/samber/whatsapp-mcp/internal/store"
+	"github.com/samber/whatsapp-mcp/internal/wa"
 )
 
 const (
@@ -57,6 +58,8 @@ type fakePairing struct {
 	prevDevices []string
 	phones      []string
 	adoptErr    error
+	// adoptResult is what Adopt reports about the replaced device.
+	adoptResult wa.AdoptResult
 	phoneErr    error
 	jid         *types.JID
 	// adoptGate, when set, holds Adopt until it is closed; adoptEntered is
@@ -103,7 +106,7 @@ func (f *fakePairing) DeviceJID() (types.JID, bool) {
 	return *f.jid, true
 }
 
-func (f *fakePairing) Adopt(_ context.Context, userID, prevDevice string) error {
+func (f *fakePairing) Adopt(_ context.Context, userID, prevDevice string) (wa.AdoptResult, error) {
 	f.mu.Lock()
 	gate, entered := f.adoptGate, f.adoptEntered
 	f.mu.Unlock()
@@ -117,13 +120,13 @@ func (f *fakePairing) Adopt(_ context.Context, userID, prevDevice string) error 
 	defer f.mu.Unlock()
 
 	if f.adoptErr != nil {
-		return f.adoptErr
+		return wa.AdoptResult{}, f.adoptErr
 	}
 
 	f.adopted = append(f.adopted, userID)
 	f.prevDevices = append(f.prevDevices, prevDevice)
 
-	return nil
+	return f.adoptResult, nil
 }
 
 func (f *fakePairing) Logout(context.Context) error {

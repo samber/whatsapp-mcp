@@ -16,12 +16,15 @@ import (
 	"github.com/samber/whatsapp-mcp/internal/mcpauth"
 	"github.com/samber/whatsapp-mcp/internal/mcpauth/conformance"
 	"github.com/samber/whatsapp-mcp/internal/store"
+	"github.com/samber/whatsapp-mcp/internal/wa"
 	"github.com/samber/whatsapp-mcp/internal/waauth"
 )
 
 const (
 	// e2eAccount is the fictional WhatsApp account the scripted pairing links.
 	e2eAccount = "15555550199"
+	// e2eDevice is the device number the scripted pairing links by default.
+	e2eDevice = 5
 	// e2eWait bounds the wait for the scripted pairing's events.
 	e2eWait = 5 * time.Second
 )
@@ -47,6 +50,10 @@ type scriptedPairing struct {
 
 	mu      sync.Mutex
 	adopted []string
+	// result is what Adopt reports about the replaced device.
+	result wa.AdoptResult
+	// device is the linked device's number; zero is e2eDevice.
+	device uint8
 }
 
 func (p *scriptedPairing) Start(context.Context) (<-chan waauth.PairEvent, error) {
@@ -57,16 +64,20 @@ func (p *scriptedPairing) Start(context.Context) (<-chan waauth.PairEvent, error
 func (p *scriptedPairing) PairPhone(context.Context, string) (string, error) { return "", nil }
 
 func (p *scriptedPairing) DeviceJID() (types.JID, bool) {
-	return types.NewADJID(e2eAccount, 0, 5), true
+	if p.device != 0 {
+		return types.NewADJID(e2eAccount, 0, p.device), true
+	}
+
+	return types.NewADJID(e2eAccount, 0, e2eDevice), true
 }
 
-func (p *scriptedPairing) Adopt(_ context.Context, userID, _ string) error {
+func (p *scriptedPairing) Adopt(_ context.Context, userID, _ string) (wa.AdoptResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.adopted = append(p.adopted, userID)
 
-	return nil
+	return p.result, nil
 }
 
 func (p *scriptedPairing) Logout(context.Context) error { return nil }

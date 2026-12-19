@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -651,4 +653,93 @@ func (s *Store) DeleteUserIfAbandoned(ctx context.Context, userID, exceptClientI
 	s.forgetTouch(userID)
 
 	return true, device.String, nil
+}
+
+// ErrTokensNotRevoked is wrapped by EndOtherClients when the other clients'
+// scope rows are gone but a token revoke failed: every scoped tool refuses
+// those clients, yet they may still hold tokens.
+var ErrTokensNotRevoked = errors.New("store: tokens of other clients not revoked")
+
+// EndOtherClients ends every MCP client of userID except exceptClientID, as if
+// the owner had removed each grant: its scope row goes and its tokens are
+// revoked (mcpauth's RevokeUserClient). It reports how many clients it ended.
+// The clients are those with a scope row and those holding a live token
+// without one.
+//
+// The scope rows go first, in one statement: the registry refuses a client
+// with no scope row, so the clients are cut off even if a revoke then fails.
+// A failed delete returns its error with the tokens untouched. A failed
+// revoke does not stop the others and is returned wrapping ErrTokensNotRevoked.
+// Running it again finishes what failed; ending nothing is not an error. No
+// transaction is held across the calls into mcpauth, which shares the single
+// connection.
+func (s *Store) EndOtherClients(ctx context.Context, userID, exceptClientID string) (int, error) {
+	ids, err := s.otherClientIDs(ctx, userID, exceptClientID)
+	if err != nil {
+		return 0, err
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM user_clients WHERE user_id = ? AND client_id <> ?`, userID, exceptClientID); err != nil {
+		return 0, fmt.Errorf("store: end other clients: %w", err)
+	}
+
+	var failed error
+
+	for _, id := range ids {
+		if err := s.auth.RevokeUserClient(ctx, userID, id); err != nil {
+			failed = errors.Join(failed, err)
+		}
+	}
+
+	if failed != nil {
+		return len(ids), fmt.Errorf("%w: %w", ErrTokensNotRevoked, failed)
+	}
+
+	return len(ids), nil
+}
+
+// otherClientIDs lists, sorted and without duplicates, the clients of userID
+// other than exceptClientID that have a scope row or a live token.
+func (s *Store) otherClientIDs(ctx context.Context, userID, exceptClientID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT client_id FROM user_clients WHERE user_id = ? AND client_id <> ?`, userID, exceptClientID)
+	if err != nil {
+		return nil, fmt.Errorf("store: other clients: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	seen := map[string]struct{}{}
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: other clients: scan: %w", err)
+		}
+
+		seen[id] = struct{}{}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: other clients: %w", err)
+	}
+
+	// The rows are closed before the call into mcpauth: one connection.
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("store: other clients: close: %w", err)
+	}
+
+	live, err := s.auth.UserClients(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("store: other clients: %w", err)
+	}
+
+	for _, c := range live {
+		if c.ID != exceptClientID {
+			seen[c.ID] = struct{}{}
+		}
+	}
+
+	return slices.Sorted(maps.Keys(seen)), nil
 }

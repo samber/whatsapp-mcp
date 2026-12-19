@@ -136,7 +136,7 @@ func (p *whatsmeowPairing) DeviceJID() (types.JID, bool) {
 }
 
 // Adopt implements PairingClient.
-func (p *whatsmeowPairing) Adopt(ctx context.Context, userID, prevDevice string) error {
+func (p *whatsmeowPairing) Adopt(ctx context.Context, userID, prevDevice string) (wa.AdoptResult, error) {
 	return p.m.AdoptWhatsmeow(ctx, userID, prevDevice, p.cli)
 }
 
