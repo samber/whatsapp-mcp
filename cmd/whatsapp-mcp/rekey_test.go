@@ -87,7 +87,7 @@ func withWrappedDevice(t *testing.T, path string, kr *crypto.Keyring, fn func(*w
 		t.Fatalf("WhatsmeowContainer: %v", err)
 	}
 
-	c := securestore.WrapContainer(inner, kr)
+	c := securestore.WrapContainer(inner, kr, st.AccountLIDs)
 	jid := types.JID{User: rekeyDeviceUser, Device: 1, Server: types.DefaultUserServer}
 
 	dev, err := c.GetDevice(ctx, jid)

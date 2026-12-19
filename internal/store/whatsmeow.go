@@ -21,6 +21,16 @@ const (
 	whatsmeowMaxOpenConns = 4
 	// whatsmeowDeviceTable is whatsmeow's table of linked devices, owned by its own migrations.
 	whatsmeowDeviceTable = "whatsmeow_device"
+	// clearSharedLIDMap empties whatsmeow's own LID table at each start: its
+	// rows cannot be attributed to an account and may have been written by one
+	// account for all (see AccountLIDs). Each account learns its pairs again
+	// from WhatsApp.
+	clearSharedLIDMap = `DELETE FROM whatsmeow_lid_map`
+	// deleteAccountLIDs removes the LID pairs one device learned.
+	deleteAccountLIDs = `DELETE FROM account_lid_map WHERE our_jid = ?`
+	// purgeOrphanAccountLIDs removes the LID pairs of devices that no longer
+	// exist (a deletion that failed halfway).
+	purgeOrphanAccountLIDs = `DELETE FROM account_lid_map WHERE our_jid NOT IN (SELECT jid FROM whatsmeow_device)`
 )
 
 // WhatsmeowContainer returns whatsmeow's device store, upgraded to its latest
@@ -52,9 +62,35 @@ func (s *Store) WhatsmeowContainer(log waLog.Logger) (*sqlstore.Container, error
 		return nil, errors.Join(fmt.Errorf("store: upgrade whatsmeow schema: %w", err), db.Close())
 	}
 
+	// whatsmeow's LID map is one table for every account, so its rows belong to
+	// no account and one account may have forged them. Devices read and write
+	// account_lid_map instead (AccountLIDs); this table stays empty.
+	if err := emptySharedLIDMap(context.Background(), db); err != nil {
+		return nil, errors.Join(fmt.Errorf("store: empty shared LID map: %w", err), db.Close())
+	}
+
 	s.wmDB, s.wmContainer = db, c
 
 	return c, nil
+}
+
+// emptySharedLIDMap deletes the rows of whatsmeow's shared LID table. It writes
+// nothing when the table is empty, which is every start but the first after an
+// upgrade: a read-only start (rekey, which leaves the file as it was on a
+// refusal) must not touch the file for nothing.
+func emptySharedLIDMap(ctx context.Context, db *sql.DB) error {
+	var present int
+
+	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM whatsmeow_lid_map LIMIT 1`).Scan(&present); {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	}
+
+	_, err := db.ExecContext(ctx, clearSharedLIDMap)
+
+	return err
 }
 
 // MaintenanceTx runs fn in one write transaction on the app connection and
@@ -86,8 +122,9 @@ var errMalformedDevice = errors.New("store: delete device: malformed device JID"
 // DeleteDevice removes a whatsmeow device and every whatsmeow row of its
 // account. One short transaction deletes the device row (its foreign keys
 // cascade to the sessions, keys, contacts, chat settings, message secrets, app
-// state, buffers and salt) and the device's privacy tokens, which have no
-// foreign key. Then the LID pairs the account's rows named, and no remaining
+// state, buffers and salt), the device's privacy tokens, which have no
+// foreign key, and its account_lid_map rows. Then the leftover LID pairs of
+// whatsmeow's shared map (empty since each start) that the account's rows named, and no remaining
 // row names, go (purgeAccountPairs): that scan reads in short slices and
 // deletes in short batches, so no write lock outlives a few milliseconds
 // whatever the size of the database. Pairs no deleted row named are not
@@ -121,6 +158,10 @@ func (s *Store) DeleteDevice(ctx context.Context, deviceJID string) error {
 	err = whatsmeowTx(ctx, db, "delete device", func(tx *sql.Tx) error {
 		// The same statement whatsmeow's Container.DeleteDevice runs.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM whatsmeow_device WHERE jid = ?`, jid.String()); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, deleteAccountLIDs, jid.String()); err != nil {
 			return err
 		}
 
@@ -264,6 +305,10 @@ func purgeUnreferenced(ctx context.Context, tx *sql.Tx) error {
 
 	if _, err := tx.ExecContext(ctx, purgeUnreferencedLIDPairs); err != nil {
 		return fmt.Errorf("lid map: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, purgeOrphanAccountLIDs); err != nil {
+		return fmt.Errorf("account lid map: %w", err)
 	}
 
 	return nil

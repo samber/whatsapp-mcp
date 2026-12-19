@@ -33,8 +33,10 @@ var overridden = map[string][]string{
 // passThrough lists the methods left to whatsmeow, each checked to read or
 // write no encrypted column in Go: they touch addresses, ids, counters,
 // public keys, names or settings, or copy or delete blobs in SQL without
-// reading them. LIDStore stays whatsmeow's own (Device.LIDs is not replaced):
-// the LID map holds phone numbers, never key material.
+// reading them. LIDStore is not whatsmeow's own: Device.LIDs is replaced by the
+// account's store (store.AccountLIDs, held by accountLIDs, which embeds it and
+// declares none of these methods), because whatsmeow's is one map for every
+// account. It holds phone numbers, never key material, so nothing is sealed.
 var passThrough = map[string][]string{
 	"IdentityStore":        {"PutIdentity", "DeleteAllIdentities", "DeleteIdentity", "IsTrustedIdentity"},
 	"SessionStore":         {"HasSession", "DeleteAllSessions", "DeleteSession", "MigratePNToLID"},

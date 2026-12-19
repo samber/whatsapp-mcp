@@ -42,6 +42,11 @@ var containerRules = []containerRule{
 	{"NewWithDB", []string{"internal/store/whatsmeow.go"}},
 	{"go.mau.fi/whatsmeow.NewClient", []string{"internal/wa/client.go"}},
 	{"WrapContainer", []string{"internal/wa/client.go", "internal/wa/securestore/container.go"}},
+	// whatsmeow's Container.LIDMap is one table and one cache for every account
+	// of the server: reading or writing it crosses the tenant boundary (audit
+	// finding WA-1). Devices hold the account's own store (store.AccountLIDs);
+	// no file may name the shared one, so no allowed list.
+	{"LIDMap", nil},
 }
 
 // gateFixtures are the positive controls: together they must trip every rule.

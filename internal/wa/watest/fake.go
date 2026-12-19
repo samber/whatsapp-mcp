@@ -81,9 +81,9 @@ type Client struct {
 	// GroupInfos maps a group JID to what GroupInfo returns for it; a JID with
 	// no entry answers GroupInfoErr, else an error as a group the user is not in.
 	GroupInfos map[types.JID]*types.GroupInfo
-	// LIDMap is what PhoneForLID returns per hidden id; a missing id answers
+	// LIDPhones is what PhoneForLID returns per hidden id; a missing id answers
 	// the zero JID, as whatsmeow's store does.
-	LIDMap map[types.JID]types.JID
+	LIDPhones map[types.JID]types.JID
 	// ContactsMap and Groups are what Contacts and JoinedGroups return.
 	ContactsMap map[types.JID]types.ContactInfo
 	Groups      []*types.GroupInfo
@@ -389,7 +389,7 @@ func (c *Client) GroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, 
 	return info, nil
 }
 
-// PhoneForLID returns the LIDMap entry of lid, or PhoneForLIDErr.
+// PhoneForLID returns the LIDPhones entry of lid, or PhoneForLIDErr.
 func (c *Client) PhoneForLID(_ context.Context, lid types.JID) (types.JID, error) {
 	c.record(CallPhoneForLID)
 
@@ -397,7 +397,7 @@ func (c *Client) PhoneForLID(_ context.Context, lid types.JID) (types.JID, error
 		return types.JID{}, c.PhoneForLIDErr
 	}
 
-	return c.LIDMap[lid], nil
+	return c.LIDPhones[lid], nil
 }
 
 // AddEventHandler registers h for Emit.

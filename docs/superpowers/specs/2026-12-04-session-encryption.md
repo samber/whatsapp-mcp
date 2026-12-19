@@ -7,7 +7,7 @@ Date: 2026-12-04. Status: Owner chose option B (partial wrapper); option A (ncru
 - Device row: private keys (`noise_key`, `identity_key`, `signed_pre_key`), `adv_key`, `jid`, `lid`, `push_name` (`whatsmeow_device`).
 - Pre-key private keys (`whatsmeow_pre_keys`).
 - All JIDs, contact and push names (`whatsmeow_contacts`, every table's address columns).
-- LID to phone number map (`whatsmeow_lid_map`).
+- LID to phone number map: one per account in the app table `account_lid_map` (whatsmeow's database-wide `whatsmeow_lid_map` is emptied at start and unused; see audit finding WA-1).
 - Chat settings (`whatsmeow_chat_settings`).
 - App tables: `users`, `chat_anchors`, `waitlist`, and the `mcpauth` rows.
 
@@ -37,7 +37,8 @@ Source: `store/sqlstore/upgrades/00-latest-schema.sql`, `store/sqlstore/containe
 | `whatsmeow_message_secrets` | `key` (per-message secret: edits, polls, reactions) | `chat_jid`, `sender_jid`, `message_id` | |
 | `whatsmeow_privacy_tokens` | `token` (credential toward privacy-gated contacts) | `their_jid` | timestamps |
 | `whatsmeow_nct_salt` | `salt` (purpose unverified; treated as secret) | `our_jid` | |
-| `whatsmeow_lid_map` | | `lid` to `pn` pairs (phone numbers, all users together) | |
+| `account_lid_map` (app table, whatsmeow's `LIDStore` per device) | | `our_jid`, `lid`, `pn` (phone numbers, one map per account) | |
+| `whatsmeow_lid_map` | | `lid` to `pn` pairs of every account together: emptied at each start, never written (replaced by `account_lid_map`) | |
 | `whatsmeow_event_buffer`, `whatsmeow_retry_buffer` | | `plaintext` holds message content, only when `EnableDecryptedEventBuffer` / `UseRetryMessageStore` are on; the spec keeps both off | hashes, timestamps |
 
 The other tables in the same file:

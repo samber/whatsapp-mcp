@@ -91,7 +91,7 @@ func TestGroupMembers_LIDOnlyUsesTheMapOrStaysEmpty(t *testing.T) {
 
 	hit, miss := gmJID(gmLID2, types.HiddenUserServer), gmJID(gmLID3, types.HiddenUserServer)
 	s, c := gmFixture(t, types.GroupParticipant{JID: hit}, types.GroupParticipant{JID: miss})
-	c.LIDMap = map[types.JID]types.JID{hit: gmJID(gmPN2, types.DefaultUserServer)}
+	c.LIDPhones = map[types.JID]types.JID{hit: gmJID(gmPN2, types.DefaultUserServer)}
 
 	got, err := s.GroupMembers(context.Background(), gmGroup)
 	if err != nil || len(got.Members) != 2 {

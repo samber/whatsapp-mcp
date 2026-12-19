@@ -19,4 +19,5 @@ func forbidden(cli, st, sqlstore, whatsmeow, securestore, types any) {
 	sqlstore.NewWithDB()
 	whatsmeow.NewClient()
 	securestore.WrapContainer()
+	_ = sqlstore.LIDMap
 }
