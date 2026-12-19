@@ -22,10 +22,10 @@ OAuth 2.1 authorization server for remote MCP servers. Imports only the standard
 
 ## Upstream sign-in
 
-- `Config.CallbackPath` (under `/oauth/`) is the upstream callback; the sign-in is bound to the browser by a cookie on `/oauth`.
+- `Config.CallbackPath` (under `/oauth/`) is the upstream callback; the sign-in is bound to the browser by a `__Host-` cookie, which no other host of the site can set.
 - `Upstream.Start` redirects to the provider with `Pending.ID` as state; `Upstream.Finish` handles the callback and returns the user id, or an app step. Both may set app data; a change they make to `Pending.ID` or `Pending.Kind` is ignored.
 - An app step keeps the sign-in, with `Pending.SetAppData`, for 10 minutes in all. `Server.Resume` takes it once, hands its app data to the app's `finish`, and issues the code for the user id `finish` returns; an error from `finish` ends the sign-in.
-- The app's step form carries `Pending.ID` and posts to a route under `/oauth/`, where the browser binding cookie is sent.
+- The app's step form carries `Pending.ID` and posts to a route under `/oauth/`; the browser sends the binding cookie with it.
 - `Server.BeginSignIn` starts a sign-in of the app's own kind; its callback goes to `Finish` and never yields a code.
 - The upstream's `error` value is logged as an RFC 6749 code or `other`, never as sent.
 

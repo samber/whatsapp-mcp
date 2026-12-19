@@ -31,8 +31,8 @@ type Config struct {
 	// EnableDCR turns on POST /oauth/register.
 	EnableDCR bool
 	// CallbackPath is the path of the upstream callback, such as
-	// /oauth/google/callback. It must sit under /oauth/, where the sign-in
-	// cookie is sent.
+	// /oauth/google/callback. It must sit under /oauth/, with the server's
+	// own routes.
 	CallbackPath string
 	// Branding styles the consent and error pages.
 	Branding Branding

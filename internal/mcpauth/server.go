@@ -311,14 +311,14 @@ func validatePlainText(what, text string, maxRunes int) error {
 }
 
 // callbackPathRe is the shape of Config.CallbackPath: a path under /oauth/
-// (cookiePath), without the pattern syntax of http.ServeMux.
+// (routePrefix), without the pattern syntax of http.ServeMux.
 var callbackPathRe = regexp.MustCompile(`^/oauth/[A-Za-z0-9._~/-]+$`)
 
-// validateCallbackPath accepts a clean path under cookiePath that none of
-// the server's own routes uses: the sign-in's binding cookie reaches it.
+// validateCallbackPath accepts a clean path under routePrefix that none of
+// the server's own routes uses.
 func validateCallbackPath(p string) error {
 	if !callbackPathRe.MatchString(p) || path.Clean(p) != p {
-		return fmt.Errorf("mcpauth: callback path %q must be a clean path under %s/", p, cookiePath)
+		return fmt.Errorf("mcpauth: callback path %q must be a clean path under %s/", p, routePrefix)
 	}
 
 	if slices.Contains([]string{pathAuthorize, pathConsent, pathToken, pathRevoke, pathRegister}, p) ||

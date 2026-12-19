@@ -457,8 +457,8 @@ func (s *Server) sendAppAnswer(w http.ResponseWriter, r *http.Request, buf *resp
 // sign-in cannot be resumed again.
 //
 // pendingID is the Pending.ID Finish saw. The app's step form carries it in a
-// field and posts to a route under /oauth/, where the sign-in's browser
-// binding cookie is sent. Another browser, a spent or expired id, or a
+// field and posts to a route under /oauth/; the browser sends the sign-in's
+// binding cookie with it. Another browser, a spent or expired id, or a
 // sign-in of the app's own kind gets an error page and finish never runs.
 func (s *Server) Resume(w http.ResponseWriter, r *http.Request, pendingID string,
 	finish func(ctx context.Context, appData []byte) (userID string, err error),
