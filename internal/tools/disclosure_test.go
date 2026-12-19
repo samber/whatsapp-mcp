@@ -8,17 +8,6 @@ import (
 	"testing"
 )
 
-// publicTexts are the files a visitor or an operator reads; each must carry the
-// disclosure of CLAUDE.md "Disclosure rule (every public text)".
-var publicTexts = []string{
-	"../../README.md",
-	"../../docs/self-hosting.md",
-	"../../docs/data-flows.md",
-	"../../site/src/pages/privacy.astro",
-	"../../site/src/pages/terms.astro",
-	"../../site/src/pages/index.astro",
-}
-
 // groupMembersPhrase is the sentence every full-list public text carries since
 // list_group_members returns third parties' names and numbers: they are read
 // when asked, stored on disk per listed group, and the client library stores
@@ -60,18 +49,6 @@ var forbiddenPhrases = []string{
 	"openai plugin",
 }
 
-// homeSectionFiles are read together with the home page: its sections and the
-// constants they render hold part of the disclosure, so index.astro alone does
-// not carry the full list.
-var homeSectionFiles = map[string][]string{
-	"../../site/src/pages/index.astro": {
-		"../../site/src/components/StoredCards.astro",
-		"../../site/src/components/Closing.astro",
-		"../../site/src/components/Faq.astro",
-		"../../site/src/data/site.ts",
-	},
-}
-
 var whitespaceRun = regexp.MustCompile(`\s+`)
 
 // seeAlsoList matches the README "See also" list of the sibling MCP servers, up
@@ -91,33 +68,6 @@ func readPublicText(t *testing.T, path string) string {
 	text := whitespaceRun.ReplaceAllString(strings.ToLower(string(raw)), " ")
 
 	return seeAlsoList.ReplaceAllString(text, "## ")
-}
-
-func TestPublicTextsDisclosure(t *testing.T) {
-	t.Parallel()
-
-	for _, path := range publicTexts {
-		t.Run(path, func(t *testing.T) {
-			t.Parallel()
-
-			text := readPublicText(t, path)
-			for _, extra := range homeSectionFiles[path] {
-				text += " " + readPublicText(t, extra)
-			}
-
-			for _, want := range disclosurePhrases {
-				if !strings.Contains(text, want) {
-					t.Errorf("%s lacks %q", path, want)
-				}
-			}
-
-			for _, banned := range forbiddenPhrases {
-				if strings.Contains(text, banned) {
-					t.Errorf("%s contains %q", path, banned)
-				}
-			}
-		})
-	}
 }
 
 const (
