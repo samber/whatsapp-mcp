@@ -123,7 +123,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 ## Disclosure rule (every public text)
 
 - Apply to every public text: `README.md`, `docs/`, site pages, privacy page, terms, server instructions, tool descriptions.
-  - The home page carries the list across `index.astro`, `StoredCards.astro`, `Closing.astro`, `Faq.astro` and `src/data/site.ts` (`homeSectionFiles` in `disclosure_test.go`). The group-members sentence sits in the FAQ.
+  - The home page carries the list across `index.astro`, `StoredCards.astro`, `Closing.astro`, `Faq.astro` and `src/data/site.ts`. The group-members sentence sits in the FAQ.
 - Apply to Claude plugin too: `plugin/claude/.claude-plugin/plugin.json` description, `plugin/claude/README.md`, Claude connector and plugin directory listings. No OpenAI or ChatGPT plugin text exists.
 - State it is linked device, like WhatsApp Web, via unofficial whatsmeow client.
 - State it is unofficial: WhatsApp terms do not allow unofficial clients, WhatsApp can restrict or ban accounts.
@@ -131,14 +131,14 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 - State chat's messages dropped 6 hours after last message received, sent or fetched in that chat.
   - Window set by `MESSAGE_RETENTION`: default and maximum `6h`, minimum `5m`, refused at startup outside.
   - Active chat keeps recent messages while active, bounded by per-user count and size caps.
-  - Never write per-message age cap: no "at most 6 hours", no "24 hours" (`TestPublicTextsDisclosure`).
+  - Never write per-message age cap: no "at most 6 hours", no "24 hours".
 - State per chat, chat id plus id, direction, time of last message stored on disk until unlink, session death, or 180 days inactivity.
-- State data is also deleted when the last MCP client of the account disconnects (`TestPublicTextsDisclosure` pins the older phrase, keep it).
+- State data is also deleted when the last MCP client of the account disconnects.
 - State per joined group, name plus member count stored on disk the same way (table `group_names`, refreshed while the user lists chats). Never claim chat rows hold no names without that exception.
 - State per group whose members were listed, member id, name, phone number and admin flag stored on disk (table `group_members`, replaced after each non-empty member read, which is `list_group_members` or the mention check of `send_messages`, deleted with the user and when the group leaves `group_names`). Never claim group rows hold no names or numbers.
 - State whatsmeow also stores contact data and message ids it needs for decryption.
 - State members are third parties on the privacy page: names and numbers stored without their involvement. Never claim the server stores no members (`forbiddenPhrases`).
-- State "Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data." in every full-list text (`groupMembersPhrase`, `TestPublicTextsDisclosure`; plugin README too, not its description).
+- State "Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data." in every full-list text (`groupMembersPhrase`; plugin README too, not its description).
 - State recipients see "This message was deleted" or an "Edited" label after revoke or edit; never promise a message disappears without trace (previews, backups).
 - Encryption: "Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear." Never claim session, database, or file is encrypted.
 - State server never marks messages as read, never sends online or typing signal. Never promise senders see nothing or contacts never notice the linked device.
