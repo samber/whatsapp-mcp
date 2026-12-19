@@ -18,12 +18,24 @@ import (
 	"rsc.io/qr"
 
 	"github.com/samber/whatsapp-mcp/internal/logerr"
+	"github.com/samber/whatsapp-mcp/internal/store"
+	"github.com/samber/whatsapp-mcp/internal/wa"
 )
 
 const (
 	// maxPhoneCodesPerSlot bounds the linking codes one page asks for:
 	// WhatsApp rate-limits pairing codes per number.
 	maxPhoneCodesPerSlot = 3
+	// endAttempts bounds the tries to end the other clients of an account
+	// whose previous device the phone had removed: the pairing already
+	// succeeded, so a transient store error is worth a retry before it fails.
+	endAttempts = 3
+	// endRetryWait is the wait before the first retry, doubled for the next:
+	// long enough for a locked database to clear, short enough for a page load.
+	endRetryWait = 200 * time.Millisecond
+	// endTimeout bounds the whole end of the other clients, retries included:
+	// a handful of local database statements.
+	endTimeout = 10 * time.Second
 	// maxPhoneInputBytes bounds the phone field before it is cleaned: an
 	// E.164 number with separators fits well within it.
 	maxPhoneInputBytes = 32
@@ -110,8 +122,10 @@ type PairingClient interface {
 	DeviceJID() (types.JID, bool)
 	// Adopt hands the connected device over to the session manager as
 	// userID's session. prevDevice is the device the user had before, "" for
-	// none: it is logged out of the account when no live session held it.
-	Adopt(ctx context.Context, userID, prevDevice string) error
+	// none: it is logged out of the account when no live session held it. The
+	// result says whether that logout found the device already removed on the
+	// phone.
+	Adopt(ctx context.Context, userID, prevDevice string) (wa.AdoptResult, error)
 	Logout(ctx context.Context) error
 	Disconnect()
 }
@@ -490,31 +504,122 @@ func (u *Upstream) claimDevice(ctx context.Context, c PairingClient, jid types.J
 		return "", fmt.Errorf("waauth: store device: %w", err)
 	}
 
-	if err := c.Adopt(ctx, user.ID, prev); err != nil {
-		restoreScopes()
-
-		// Point the user back at the device it had, unless another path stored
-		// a newer device meanwhile.
+	// Point the user back at the device it had, unless another path stored a
+	// newer device meanwhile.
+	restoreDevice := func() {
 		if _, rerr := u.users.CompareAndSetDevice(ctx, user.ID, device, prev); rerr != nil {
 			u.log.ErrorContext(ctx, "waauth: restore previous device failed",
 				slog.String("user_id", user.ID), slog.String("error_type", logerr.Type(rerr)))
 		}
+	}
+
+	adopted, err := c.Adopt(ctx, user.ID, prev)
+	if err != nil {
+		restoreScopes()
+		restoreDevice()
 
 		return "", fmt.Errorf("waauth: adopt: %w", err)
 	}
 
-	if prev != "" && prev != device {
-		// The replaced device's local rows go; Adopt logged it out of the
-		// account, live or idle, as far as WhatsApp answered in time.
-		if err := u.users.DeleteDevice(ctx, prev); err != nil {
-			u.log.WarnContext(ctx, "waauth: delete of the replaced device failed, left to the orphan sweep",
-				slog.String("user_id", user.ID), slog.String("error_type", logerr.Type(err)))
-		}
+	// The phone removed the previous device while the server held no session
+	// of it: a session death the server missed. The other clients of the
+	// account reached the old device; nobody told the owner they would reach
+	// the new one. The previous device's rows stay until this succeeds, so a
+	// failed pairing met again finds the same signal.
+	if err := u.endOthersIfRemoved(ctx, user.ID, clientID, adopted); err != nil {
+		restoreScopes()
+		restoreDevice()
+
+		return "", err
 	}
+
+	u.dropReplacedDevice(ctx, user.ID, prev, device)
 
 	u.log.InfoContext(ctx, "waauth: whatsapp paired", slog.String("user_id", user.ID))
 
 	return user.ID, nil
+}
+
+// dropReplacedDevice deletes the local rows of the device prev that device
+// replaced; Adopt logged it out of the account, live or idle, as far as
+// WhatsApp answered in time.
+func (u *Upstream) dropReplacedDevice(ctx context.Context, userID, prev, device string) {
+	if prev == "" || prev == device {
+		return
+	}
+
+	if err := u.users.DeleteDevice(ctx, prev); err != nil {
+		u.log.WarnContext(ctx, "waauth: delete of the replaced device failed, left to the orphan sweep",
+			slog.String("user_id", userID), slog.String("error_type", logerr.Type(err)))
+	}
+}
+
+// endOthersIfRemoved ends the other clients of userID when adopted says the
+// phone had removed the previous device, and does nothing otherwise. Only a
+// failure that leaves a client with its scopes is returned: tokens left behind
+// by a failed revoke do not fail a pairing that has succeeded, since the
+// registry refuses a client with no scope row.
+func (u *Upstream) endOthersIfRemoved(ctx context.Context, userID, clientID string, adopted wa.AdoptResult) error {
+	if !adopted.PreviousDeviceRemoved {
+		return nil
+	}
+
+	if err := u.endOtherClients(ctx, userID, clientID); err != nil && !errors.Is(err, store.ErrTokensNotRevoked) {
+		return fmt.Errorf("waauth: end other clients: %w", err)
+	}
+
+	return nil
+}
+
+// endOtherClients ends every MCP client of userID but clientID, up to
+// endAttempts times, within endTimeout and detached from the request: the
+// owner closing the page must not leave a half-ended account. It tells the
+// metric hook and logs a fixed line (internal user id, count), never an id of
+// a client. The error wraps store.ErrTokensNotRevoked when only a token revoke
+// failed: the clients have no scope row then, so every scoped tool refuses
+// them.
+func (u *Upstream) endOtherClients(ctx context.Context, userID, clientID string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancel()
+
+	var (
+		n    int
+		err  error
+		wait = u.endRetryWait
+	)
+
+	for attempt := 1; attempt <= endAttempts; attempt++ {
+		if n, err = u.users.EndOtherClients(ctx, userID, clientID); err == nil {
+			break
+		}
+
+		if attempt == endAttempts {
+			break
+		}
+
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+
+		wait *= 2
+	}
+
+	if u.onOthersEnded != nil {
+		u.onOthersEnded(n, err)
+	}
+
+	if err != nil {
+		u.log.ErrorContext(ctx, "waauth: ending the other clients failed",
+			slog.String("user_id", userID), slog.Int("clients", n), slog.String("error_type", logerr.Type(err)))
+
+		return err
+	}
+
+	u.log.InfoContext(ctx, "waauth: other clients ended, the previous device was removed on the phone",
+		slog.String("user_id", userID), slog.Int("clients", n))
+
+	return nil
 }
 
 // lockAccount takes the claim lock of account and returns its release; the

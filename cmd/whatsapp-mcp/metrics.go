@@ -46,6 +46,34 @@ func refreshAnchorsStored(ctx context.Context, metrics *obs.Metrics, st *store.S
 func instrumentPairing(d *waauth.Deps, metrics *obs.Metrics) {
 	d.WaitlistSignup = metrics.WaitlistSignup
 	d.PhoneCodeRefused = metrics.PhoneCodeRefused
+	d.OtherClientsEnded = func(n int, err error) { countRepairEnds(metrics, n, err) }
+}
+
+// Results of a repair, label values of client_disconnects_total.
+const (
+	// endRevokedOnRepair counts a client whose grant a new pairing revoked
+	// because the phone had removed the previous device.
+	endRevokedOnRepair = "revoked_on_repair"
+	// endRepairFailed counts a repair that could not fully revoke the other
+	// clients.
+	endRepairFailed = "repair_failed"
+)
+
+// clientEndCounter is the part of obs.Metrics a repair counts with.
+type clientEndCounter interface {
+	ClientEnded(result string)
+}
+
+// countRepairEnds counts the n clients a repair ended, and the failure of one
+// that could not end them all.
+func countRepairEnds(m clientEndCounter, n int, err error) {
+	for range n {
+		m.ClientEnded(endRevokedOnRepair)
+	}
+
+	if err != nil {
+		m.ClientEnded(endRepairFailed)
+	}
 }
 
 // meteredPairing counts the requests a pairing client makes to WhatsApp.

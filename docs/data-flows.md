@@ -144,7 +144,7 @@ Notes:
 
 - The pairing slot, the phone-number cooldowns and the per-account claim locks live in RAM (`internal/waauth/upstream.go`). A restart, or a second instance receiving the callback, loses them.
 - On pairing, the phone pushes the chat list and some recent history (`INITIAL_BOOTSTRAP`, `RECENT`). The server turns full history sync off, so pairing never asks for the whole history.
-- A second pairing of the same account replaces the first: the older device is logged out.
+- A second pairing of the same account replaces the first: the older device is logged out. When that logout finds the older device already removed on the phone (no live session, so the server had not noticed), the claim also ends every other assistant of the account: tokens revoked, permission choice deleted, before the older device's rows are deleted. The assistant that pairs keeps the scopes it chose.
 
 ## 4. Life of a session
 
