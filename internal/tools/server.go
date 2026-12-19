@@ -46,7 +46,8 @@ const (
 	instructionsSubscribe = " To wait for new messages instead of polling, subscribe (subscriptions/listen) to the resource whatsapp://chats for every chat, or whatsapp://chats/{chat} for one chat (chat is a chat id from list_chats, \"@\" written %40). " +
 		"A notification only says a message from someone else arrived: on whatsapp://chats its _meta[\"whatsapp-mcp.samber.dev/chat\"] names the chat. Then call read_chat. " +
 		"Messages that arrived before the subscription opened raise no notification: call read_chat once after subscribing. " +
-		"A subscription keeps the user's WhatsApp connected on the server while it is open, so end it when the user no longer waits."
+		"A subscription keeps the user's WhatsApp connected on the server while it is open, so end it when the user no longer waits. " +
+		"A subscription ends after a while (1 hour by default, a server may set another): subscribe again, then call read_chat once, as above."
 	// instructionsMaybeReadOnly is added in read-only mode with an allowlist:
 	// the instructions are the same for every account, so they point to the
 	// per-account flag.
@@ -120,6 +121,14 @@ type Deps struct {
 	// MaxInFlightRequests caps the MCP requests running at once, long-lived
 	// streams included; zero or less means no cap.
 	MaxInFlightRequests int
+	// MaxInFlightStreams caps the subscriptions/listen streams open at once
+	// across all users. Zero (nullable) means no server-wide cap; a user's own
+	// cap is on its subscriptions (maxSubscriptionsPerUser).
+	MaxInFlightStreams int
+	// MaxStreamLifetime ends a subscriptions/listen stream this long after it
+	// opened, so a client that never leaves cannot hold a slot, a Watch and a
+	// WhatsApp session for ever. Zero (nullable) means no bound.
+	MaxStreamLifetime time.Duration
 	// Verifier checks bearer tokens; (*mcpauth.Server).Verifier() in
 	// production, whose user id mcpauth.UserID reads in each call.
 	Verifier auth.TokenVerifier
@@ -284,7 +293,7 @@ func newServer(deps Deps, groups []func(*Server)) *Server {
 	}
 
 	s.mcp = mcp.NewServer(&mcp.Implementation{Name: serverName, Title: serverTitle, Version: deps.Version, Icons: serverIcons()}, opts)
-	s.mcp.AddReceivingMiddleware(s.recordRejectedInput, endListenStream(deps.Draining), refuseLegacySubscribe)
+	s.mcp.AddReceivingMiddleware(s.recordRejectedInput, limitStreams(deps), endListenStream(deps.Draining), refuseLegacySubscribe)
 
 	if deps.filtersToolsPerUser() {
 		s.mcp.AddReceivingMiddleware(deps.filterToolsList())
@@ -390,11 +399,13 @@ func serverHandler(deps Deps, s *Server) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 		Stateless: true,
 		Logger:    deps.logger(),
+		// Far below go-sdk's 4 MiB default: see maxRequestBodyBytes.
+		MaxRequestBodyBytes: maxRequestBodyBytes,
 	})
 
 	bearer := auth.RequireBearerToken(deps.Verifier, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: deps.ResourceMetadataURL,
-	})(withRequestContext(h))
+	})(refuseBatches(deps.Metrics, withRequestContext(h)))
 
 	// Outermost, so a flood of unauthenticated requests counts against the
 	// cap too.

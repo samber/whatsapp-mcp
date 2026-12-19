@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samber/whatsapp-mcp/internal/limits"
 )
@@ -579,6 +580,16 @@ func TestLoad_InvalidValues(t *testing.T) {
 		"zero in flight":     withArgs("--max-in-flight-requests=0"),
 		"negative in flight": withArgs("--max-in-flight-requests=-1"),
 		"metrics path slash": withArgs("--metrics-path=metrics"),
+		"zero streams":       withArgs("--max-in-flight-streams=0"),
+		"negative streams":   withArgs("--max-in-flight-streams=-1"),
+		// Streams count in the request cap: they must stay strictly below it.
+		"streams equal requests":               withArgs("--max-in-flight-requests=50", "--max-in-flight-streams=50"),
+		"streams above requests":               withArgs("--max-in-flight-requests=50", "--max-in-flight-streams=51"),
+		"default streams above small requests": withArgs("--max-in-flight-requests=500"),
+		"lifetime under a minute":              withArgs("--max-stream-lifetime=59s"),
+		"zero lifetime":                        withArgs("--max-stream-lifetime=0"),
+		"negative lifetime":                    withArgs("--max-stream-lifetime=-1h"),
+		"lifetime not a duration":              withArgs("--max-stream-lifetime=forever"),
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -716,10 +727,12 @@ func TestLoad_MaxInFlight(t *testing.T) {
 		env  map[string]string
 		want int
 	}{
-		"flag":              {args: withArgs("--max-in-flight-requests=5"), want: 5},
-		"env":               {args: withArgs(), env: map[string]string{"MAX_IN_FLIGHT_REQUESTS": "7"}, want: 7},
-		"flag beats env":    {args: withArgs("--max-in-flight-requests=5"), env: map[string]string{"MAX_IN_FLIGHT_REQUESTS": "7"}, want: 5},
-		"smallest positive": {args: withArgs("--max-in-flight-requests=1"), want: 1},
+		// The default stream cap (500) must stay below the request cap, so each case lowers it.
+		"flag":           {args: withArgs("--max-in-flight-requests=5", "--max-in-flight-streams=1"), want: 5},
+		"env":            {args: withArgs("--max-in-flight-streams=1"), env: map[string]string{"MAX_IN_FLIGHT_REQUESTS": "7"}, want: 7},
+		"flag beats env": {args: withArgs("--max-in-flight-requests=5", "--max-in-flight-streams=1"), env: map[string]string{"MAX_IN_FLIGHT_REQUESTS": "7"}, want: 5},
+		// Streams must stay below the request cap, so 2 is the smallest cap that leaves room for 1 stream.
+		"smallest positive": {args: withArgs("--max-in-flight-requests=2", "--max-in-flight-streams=1"), want: 2},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -734,6 +747,69 @@ func TestLoad_MaxInFlight(t *testing.T) {
 				t.Errorf("MaxInFlightRequests = %d, want %d", cfg.MaxInFlightRequests, c.want)
 			}
 		})
+	}
+}
+
+func TestLoad_StreamDefaults(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(CmdServe, withArgs(), envFunc(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	// 500, not the 100 of the servers with no subscription: a subscription is a
+	// product feature here.
+	if cfg.MaxInFlightStreams != 500 {
+		t.Errorf("MaxInFlightStreams = %d, want 500", cfg.MaxInFlightStreams)
+	}
+
+	if cfg.MaxStreamLifetime != time.Hour {
+		t.Errorf("MaxStreamLifetime = %v, want 1h", cfg.MaxStreamLifetime)
+	}
+}
+
+func TestLoad_StreamSettings(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		args         []string
+		env          map[string]string
+		wantStreams  int
+		wantLifetime time.Duration
+	}{
+		"flags":              {args: withArgs("--max-in-flight-streams=7", "--max-stream-lifetime=30m"), wantStreams: 7, wantLifetime: 30 * time.Minute},
+		"env":                {args: withArgs(), env: map[string]string{"MAX_IN_FLIGHT_STREAMS": "8", "MAX_STREAM_LIFETIME": "2h"}, wantStreams: 8, wantLifetime: 2 * time.Hour},
+		"flag beats env":     {args: withArgs("--max-in-flight-streams=7", "--max-stream-lifetime=90s"), env: map[string]string{"MAX_IN_FLIGHT_STREAMS": "8", "MAX_STREAM_LIFETIME": "2h"}, wantStreams: 7, wantLifetime: 90 * time.Second},
+		"one below requests": {args: withArgs("--max-in-flight-requests=10", "--max-in-flight-streams=9"), wantStreams: 9, wantLifetime: time.Hour},
+		"exactly a minute":   {args: withArgs("--max-stream-lifetime=1m"), wantStreams: 500, wantLifetime: time.Minute},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := Load(CmdServe, c.args, envFunc(c.env))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+
+			if cfg.MaxInFlightStreams != c.wantStreams || cfg.MaxStreamLifetime != c.wantLifetime {
+				t.Errorf("streams %d lifetime %v, want %d and %v", cfg.MaxInFlightStreams, cfg.MaxStreamLifetime, c.wantStreams, c.wantLifetime)
+			}
+		})
+	}
+}
+
+func TestLoad_InvalidStreamEnv(t *testing.T) {
+	t.Parallel()
+
+	for name, env := range map[string]map[string]string{
+		"streams":  {"MAX_IN_FLIGHT_STREAMS": "many"},
+		"lifetime": {"MAX_STREAM_LIFETIME": "soon"},
+	} {
+		if _, err := Load(CmdServe, withArgs(), envFunc(env)); err == nil {
+			t.Errorf("%s: err = nil, want error", name)
+		}
 	}
 }
 

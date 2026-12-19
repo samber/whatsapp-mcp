@@ -24,6 +24,12 @@ const (
 	labelReason = "reason"
 	labelOp     = "op"
 
+	// StreamServerCap is the reason of a listen stream refused because the
+	// server-wide cap was reached. It is the only value of the reason label of
+	// streams_refused_total here: a user's own cap is on subscriptions, not on
+	// streams, and counts in subscriptions_opened_total.
+	StreamServerCap = "server_cap"
+
 	// labelOther collapses a value outside a label's fixed set: a bug upstream
 	// can then never create a series per value.
 	labelOther = "other"
@@ -111,6 +117,11 @@ type Metrics struct {
 	inFlightRefused prometheus.Counter
 	healthChecks    *prometheus.CounterVec
 	grants          *prometheus.CounterVec
+
+	batchRefused   prometheus.Counter
+	streams        prometheus.Gauge
+	streamsRefused *prometheus.CounterVec
+	streamsExpired prometheus.Counter
 
 	clientAuth       *prometheus.CounterVec
 	keySetFetches    *prometheus.CounterVec
@@ -247,9 +258,37 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
 		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored,
 		m.subscribed, m.subscriptions)
+	m.registerLimitMetrics(reg)
 	reg.MustRegister(m.stats.collectors()...)
 
 	return m
+}
+
+// registerLimitMetrics creates and registers the metrics of the request and
+// stream bounds: refused batches and the listen streams.
+func (m *Metrics) registerLimitMetrics(reg prometheus.Registerer) {
+	m.batchRefused = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "batch_requests_refused_total",
+		Help:      "MCP requests answered 400 because their body was a JSON-RPC batch.",
+	})
+	m.streams = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "streams_in_flight",
+		Help:      "subscriptions/listen streams open now, capped by --max-in-flight-streams.",
+	})
+	m.streamsRefused = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "streams_refused_total",
+		Help:      "subscriptions/listen streams refused, by reason (server_cap).",
+	}, []string{labelReason})
+	m.streamsExpired = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "streams_expired_total",
+		Help:      "subscriptions/listen streams ended by --max-stream-lifetime.",
+	})
+
+	reg.MustRegister(m.batchRefused, m.streams, m.streamsRefused, m.streamsExpired)
 }
 
 // ToolCall records one finished tool call.
@@ -501,3 +540,48 @@ func (a authMetrics) DocumentRefused(reason string) {
 // Grant implements mcpauth.Metrics; kind is mcpauth.GrantAuthorizationCode
 // or mcpauth.GrantRefreshToken. It counts on the same series as Metrics.Grant.
 func (a authMetrics) Grant(kind string) { a.m.Grant(kind) }
+
+// BatchRefused records one request refused because its body was a JSON-RPC batch.
+func (m *Metrics) BatchRefused() {
+	if m == nil {
+		return
+	}
+
+	m.batchRefused.Inc()
+}
+
+// StreamStarted records one subscriptions/listen stream admitted.
+func (m *Metrics) StreamStarted() {
+	if m == nil {
+		return
+	}
+
+	m.streams.Inc()
+}
+
+// StreamFinished records one admitted stream ending, whatever the cause.
+func (m *Metrics) StreamFinished() {
+	if m == nil {
+		return
+	}
+
+	m.streams.Dec()
+}
+
+// StreamRefused records one stream refused; reason is StreamServerCap.
+func (m *Metrics) StreamRefused(reason string) {
+	if m == nil {
+		return
+	}
+
+	m.streamsRefused.WithLabelValues(reason).Inc()
+}
+
+// StreamExpired records one stream ended by the maximum stream lifetime.
+func (m *Metrics) StreamExpired() {
+	if m == nil {
+		return
+	}
+
+	m.streamsExpired.Inc()
+}

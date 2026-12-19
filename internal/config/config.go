@@ -47,6 +47,12 @@ const (
 	defaultRateLimitWrites = 30
 	// defaultMaxInFlightRequests bounds the MCP requests running at once: each holds a goroutine and may hold WhatsApp calls, and one instance serves every user. 1000 stays far above normal traffic (tool calls last a few seconds).
 	defaultMaxInFlightRequests = 1000
+	// defaultMaxInFlightStreams bounds the long-lived subscriptions/listen streams: they count in the request cap and never end on their own, so unbounded they could fill it. 500, not lower: a subscription is a product feature here, and each one also keeps a WhatsApp session connected (capped by the session manager).
+	defaultMaxInFlightStreams = 500
+	// defaultMaxStreamLifetime ends a listen stream after an hour so an abandoned one frees its slot and its WhatsApp session; clients reconnect on their own.
+	defaultMaxStreamLifetime = time.Hour
+	// minStreamLifetime keeps a shorter lifetime from making every client reconnect in a loop.
+	minStreamLifetime = time.Minute
 	// defaultRateLimitGlobal is WhatsApp requests per minute across all users:
 	// well under what one human-paced linked device per user sends.
 	defaultRateLimitGlobal = 300
@@ -116,6 +122,8 @@ const (
 	flagRateLimitWrites     = "rate-limit-writes"
 	flagRateLimitGlobal     = "rate-limit-global"
 	flagMaxInFlightRequests = "max-in-flight-requests"
+	flagMaxInFlightStreams  = "max-in-flight-streams"
+	flagMaxStreamLifetime   = "max-stream-lifetime"
 	flagGlobalSendPerHour   = "global-send-per-hour"
 	flagGlobalSendPerDay    = "global-send-per-day"
 	flagSiteURL             = "site-url"
@@ -170,6 +178,11 @@ type Config struct {
 	RateLimitGlobal int
 	// MaxInFlightRequests caps the MCP requests running at once.
 	MaxInFlightRequests int
+	// MaxInFlightStreams caps the subscriptions/listen streams open at once;
+	// it stays below MaxInFlightRequests, which counts them too.
+	MaxInFlightStreams int
+	// MaxStreamLifetime ends a listen stream this long after it opened.
+	MaxStreamLifetime time.Duration
 	// GlobalSendPerHour and GlobalSendPerDay cap the messages sent across all
 	// users per sliding hour and day; GlobalSendPerHour <= GlobalSendPerDay.
 	GlobalSendPerHour int
@@ -250,6 +263,8 @@ func (c Config) logAttrs() []slog.Attr {
 		slog.Int("rate_limit_writes", c.RateLimitWrites),
 		slog.Int("rate_limit_global", c.RateLimitGlobal),
 		slog.Int("max_in_flight_requests", c.MaxInFlightRequests),
+		slog.Int("max_in_flight_streams", c.MaxInFlightStreams),
+		slog.String("max_stream_lifetime", c.MaxStreamLifetime.String()),
 		slog.Int("global_send_per_hour", c.GlobalSendPerHour),
 		slog.Int("global_send_per_day", c.GlobalSendPerDay),
 		slog.String("site_url", printedURL(c.SiteURL)),
@@ -298,6 +313,8 @@ type raw struct {
 	enableDCR, metrics                                                    bool
 	rateLimitReads, rateLimitWrites, rateLimitGlobal, maxInFlightRequests int
 	globalSendPerHour, globalSendPerDay                                   int
+	maxInFlightStreams                                                    int
+	maxStreamLifetime                                                     time.Duration
 }
 
 // newFlagSet registers every flag with its default taken from the env var when
@@ -355,6 +372,19 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 		fs.IntVar(p, name, def, usage)
 	}
 
+	duration := func(p *time.Duration, name string, def time.Duration, usage string) {
+		if v := getenv(EnvName(name)); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: invalid duration %q", EnvName(name), v))
+			} else {
+				def = d
+			}
+		}
+
+		fs.DurationVar(p, name, def, usage)
+	}
+
 	listenDefault := defaultListen
 	if port := getenv(envPort); port != "" {
 		listenDefault = net.JoinHostPort(portListenHost, port)
@@ -377,6 +407,8 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	integer(&r.rateLimitWrites, flagRateLimitWrites, defaultRateLimitWrites, "per-user writes per minute")
 	integer(&r.rateLimitGlobal, flagRateLimitGlobal, defaultRateLimitGlobal, "requests per minute across all users")
 	integer(&r.maxInFlightRequests, flagMaxInFlightRequests, defaultMaxInFlightRequests, "MCP requests running at once across all users")
+	integer(&r.maxInFlightStreams, flagMaxInFlightStreams, defaultMaxInFlightStreams, "subscriptions/listen streams open at once across all users; below --max-in-flight-requests")
+	duration(&r.maxStreamLifetime, flagMaxStreamLifetime, defaultMaxStreamLifetime, "time after which a subscriptions/listen stream is ended, 1m or more (1h, 30m)")
 	integer(&r.globalSendPerHour, flagGlobalSendPerHour, limits.DefaultGlobalSendsPerHour, "messages sent per hour across all users")
 	integer(&r.globalSendPerDay, flagGlobalSendPerDay, limits.DefaultGlobalSendsPerDay, "messages sent per day across all users")
 	str(&r.siteURL, flagSiteURL, "", "website URL that GET / redirects to")
@@ -626,6 +658,8 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 		RateLimitWrites:     r.rateLimitWrites,
 		RateLimitGlobal:     r.rateLimitGlobal,
 		MaxInFlightRequests: r.maxInFlightRequests,
+		MaxInFlightStreams:  r.maxInFlightStreams,
+		MaxStreamLifetime:   r.maxStreamLifetime,
 		// Both quotas are checked in validateRates.
 		GlobalSendPerHour: r.globalSendPerHour,
 		GlobalSendPerDay:  r.globalSendPerDay,
@@ -771,6 +805,17 @@ func validateRates(cfg Config) []error {
 
 	if cfg.MaxInFlightRequests <= 0 {
 		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlightRequests, cfg.MaxInFlightRequests))
+	}
+
+	if cfg.MaxInFlightStreams <= 0 {
+		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlightStreams, cfg.MaxInFlightStreams))
+	} else if cfg.MaxInFlightRequests > 0 && cfg.MaxInFlightStreams >= cfg.MaxInFlightRequests {
+		// Streams count in the request cap: equal values let streams take every slot.
+		errs = append(errs, fmt.Errorf("--%s (%d) must be lower than --%s (%d)", flagMaxInFlightStreams, cfg.MaxInFlightStreams, flagMaxInFlightRequests, cfg.MaxInFlightRequests))
+	}
+
+	if cfg.MaxStreamLifetime < minStreamLifetime {
+		errs = append(errs, fmt.Errorf("--%s must be at least %s, got %s", flagMaxStreamLifetime, minStreamLifetime, cfg.MaxStreamLifetime))
 	}
 
 	return append(errs, validateSendQuota(cfg)...)

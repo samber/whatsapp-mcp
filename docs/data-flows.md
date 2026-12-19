@@ -174,13 +174,15 @@ stateDiagram-v2
 
 Limits and timers:
 
-| Value              | Default      | Why                                                                           |
-| ------------------ | ------------ | ----------------------------------------------------------------------------- |
-| Live sessions      | 1000         | Each holds a socket and up to 2 MiB of buffered text                          |
-| In-flight requests | 1000         | MCP requests running at once, `--max-in-flight-requests`; the next gets a 503 |
-| Idle timeout       | 30 minutes   | Frees sockets; a reconnect costs one handshake                                |
-| Idle sweep         | every minute | A session lives at most one minute past its idle timeout                      |
-| Phone request slot | 1 per user   | Requests to the phone go one at a time per user                               |
+| Value              | Default      | Why                                                                               |
+| ------------------ | ------------ | --------------------------------------------------------------------------------- |
+| Live sessions      | 1000         | Each holds a socket and up to 2 MiB of buffered text                              |
+| In-flight requests | 1000         | MCP requests running at once, `--max-in-flight-requests`; the next gets a 503     |
+| Listen streams     | 500          | `subscriptions/listen` streams open at once, `--max-in-flight-streams`            |
+| Stream lifetime    | 1 hour       | `--max-stream-lifetime`: the stream and its subscriptions end, the client reopens |
+| Idle timeout       | 30 minutes   | Frees sockets; a reconnect costs one handshake                                    |
+| Idle sweep         | every minute | A session lives at most one minute past its idle timeout                          |
+| Phone request slot | 1 per user   | Requests to the phone go one at a time per user                                   |
 
 An idle disconnect **drops the user's message buffer**. The next call reconnects with an empty buffer and fills it again from the phone.
 
@@ -206,6 +208,8 @@ sequenceDiagram
 ```
 
 Only the caller's own listeners are notified: the registry is keyed by the user of the bearer token. The legacy `resources/subscribe` method is refused, since a stateless server cannot hold it. The server logs a subscription's resource URI as `[redacted]`: it holds a chat id.
+
+A stream does not stay open for ever. Over `--max-in-flight-streams` a new stream is refused with a JSON-RPC error before any subscription opens, so it connects no session. After `--max-stream-lifetime` (1 hour by default) the server ends the stream with its normal end result: its subscriptions close, their watches release the session (which may then idle-disconnect), and the client subscribes again and calls `read_chat` once, since messages that arrived in between raise no notification.
 
 ## 5. Inbound messages
 

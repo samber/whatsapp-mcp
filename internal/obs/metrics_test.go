@@ -26,6 +26,11 @@ func exercise(m *Metrics) {
 	m.WaitlistSignup()
 	m.PhoneCodeRefused("rate")
 	m.SetAnchorsStored(3)
+	m.BatchRefused()
+	m.StreamStarted()
+	m.StreamFinished()
+	m.StreamRefused(StreamServerCap)
+	m.StreamExpired()
 	m.Subscribed(SubscriptionKindChat, SubscriptionOK)
 	m.SubscriptionNotified(NotificationSent)
 	m.WatchRuntime(Sources{
@@ -467,4 +472,43 @@ func TestMetrics_HealthCheck(t *testing.T) {
 	}
 
 	(*Metrics)(nil).HealthCheck(HealthOK)
+}
+
+func TestMetrics_StreamsAndBatches(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	m := NewMetrics(reg)
+
+	m.StreamStarted()
+	m.StreamStarted()
+	m.StreamFinished()
+	m.StreamRefused(StreamServerCap)
+	m.StreamRefused(StreamServerCap)
+	m.StreamExpired()
+	m.BatchRefused()
+
+	if got := testutil.ToFloat64(m.streams); got != 1 {
+		t.Errorf("streams_in_flight = %v, want 1", got)
+	}
+
+	if got := testutil.ToFloat64(m.streamsRefused.WithLabelValues(StreamServerCap)); got != 2 {
+		t.Errorf("streams_refused_total{reason=server_cap} = %v, want 2", got)
+	}
+
+	if got := testutil.ToFloat64(m.streamsExpired); got != 1 {
+		t.Errorf("streams_expired_total = %v, want 1", got)
+	}
+
+	if got := testutil.ToFloat64(m.batchRefused); got != 1 {
+		t.Errorf("batch_requests_refused_total = %v, want 1", got)
+	}
+
+	// A nil Metrics (tests that skip metrics) must not panic.
+	var none *Metrics
+	none.BatchRefused()
+	none.StreamStarted()
+	none.StreamFinished()
+	none.StreamRefused(StreamServerCap)
+	none.StreamExpired()
 }

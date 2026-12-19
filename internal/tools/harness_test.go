@@ -422,6 +422,15 @@ func (f *fakeAccounts) Unlink(_ context.Context, userID string) (wa.UnlinkResult
 	return f.unlinkRes, f.unlinkErr
 }
 
+// statusReads is the number of Status calls so far: a tool handler ran for
+// each one.
+func (f *fakeAccounts) statusReads() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return len(f.statusFor)
+}
+
 func (f *fakeAccounts) unlinked() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -837,6 +846,35 @@ func metricValue(t *testing.T, reg *prometheus.Registry, name string, labels map
 			return metric.GetCounter().GetValue()
 		}
 	}
+
+	return 0
+}
+
+// unlabeledMetricValue returns the value of the one series of a gauge or
+// counter family that has no label; it fails the test when the family is not
+// exposed.
+func unlabeledMetricValue(t *testing.T, reg *prometheus.Registry, name string) float64 {
+	t.Helper()
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+
+		sample := family.GetMetric()[0]
+		if g := sample.GetGauge(); g != nil {
+			return g.GetValue()
+		}
+
+		return sample.GetCounter().GetValue()
+	}
+
+	t.Fatalf("metric %s not found", name)
 
 	return 0
 }

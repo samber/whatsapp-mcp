@@ -18,7 +18,8 @@ func TestConfigSettings(t *testing.T) {
 	cfg := serveConfig(t,
 		"--rate-limit-reads=11", "--rate-limit-writes=12", "--rate-limit-global=13",
 		"--global-send-per-hour=14", "--global-send-per-day=15", "--message-retention=90m",
-		"--read-only=true", "--read-only-allowlist=+33612345678,+14155550123", "--enable-dcr=false")
+		"--read-only=true", "--read-only-allowlist=+33612345678,+14155550123", "--enable-dcr=false",
+		"--max-in-flight-streams=16", "--max-stream-lifetime=15m")
 
 	reg := prometheus.NewRegistry()
 	obs.RegisterConfig(reg, configSettings(cfg))
@@ -44,6 +45,8 @@ func TestConfigSettings(t *testing.T) {
 		"read_only":                    1,
 		"read_only_allowlist":          2,
 		"dcr_enabled":                  0,
+		"max_in_flight_streams":        16,
+		"max_stream_lifetime_seconds":  900,
 	}
 
 	if len(got) != len(want) {
