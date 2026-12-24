@@ -27,9 +27,20 @@ func (u *Upstream) canWriteAccount(s *slot) bool {
 // renderPermission shows the page where the user chooses what the assistant
 // may do. It holds the waitlist form of an account that cannot write.
 func (u *Upstream) renderPermission(w http.ResponseWriter, r *http.Request, status int, s *slot, notes permissionNotes) {
-	u.render(w, r, status, tmplPermission, permissionView{
+	u.mu.Lock()
+	p := u.pages
+	u.mu.Unlock()
+
+	if p == nil {
+		u.log.ErrorContext(r.Context(), "waauth: no pages wired")
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+
+	p.RenderPageWithScript(w, r, status, tmplPermission, permissionView{
 		ID: s.id, CSRF: s.csrf, CanWrite: u.canWriteAccount(s), permissionNotes: notes,
-	})
+	}, permissionScript)
 }
 
 // servePermission saves the user's choice and hands the sign-in back to the
