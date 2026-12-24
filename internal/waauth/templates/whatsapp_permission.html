@@ -4,12 +4,14 @@
 The page after WhatsApp confirmed the link: the user chooses what the
 assistant may do. Read only is always offered. Read and write is disabled for
 an account that cannot send, which then sees the waitlist form on this same
-page. No script: the page CSP allows none.
+page. Its one fixed script (permissionScript, allowed by hash) shows a loader
+while the choice is saved; without script the form still posts and the page
+just waits.
 */}}
 {{define "main" -}}
 <section class="card" aria-labelledby="page-title">
 <h1 id="page-title">Choose what to allow</h1>
-<form class="actions confirm" method="post" action="/oauth/whatsapp/permission">
+<form class="actions confirm" method="post" action="/oauth/whatsapp/permission" data-busy>
 <input type="hidden" name="id" value="{{.Data.ID}}">
 <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
 <fieldset class="choices">
@@ -20,7 +22,8 @@ page. No script: the page CSP allows none.
 {{- with .Data.ScopeError}}
 <p class="message" role="alert">{{.}}</p>
 {{- end}}
-<button class="button" type="submit">Continue</button>
+<button class="button" type="submit" data-busy-label="Linking your account">Continue</button>
+<p class="next" role="status" data-busy-note hidden>Linking your account. This can take a few seconds, please keep this page open.</p>
 </form>
 {{- if not .Data.CanWrite}}
 <div class="dest">

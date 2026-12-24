@@ -312,10 +312,13 @@ func TestPermissionPage_BlockedAccountSeesWaitlistAndDisabledWrite(t *testing.T)
 		}
 	}
 
-	for _, banned := range []string{"allowlist", "<script"} {
-		if strings.Contains(strings.ToLower(page.Body), banned) {
-			t.Errorf("permission page contains %q", banned)
-		}
+	if strings.Contains(strings.ToLower(page.Body), "allowlist") {
+		t.Error("permission page contains \"allowlist\"")
+	}
+
+	// The loader script is the only one (TestPermissionPage_ShowsLoaderScript).
+	if strings.Count(page.Body, "<script") != 1 {
+		t.Errorf("permission page carries %d scripts, want 1", strings.Count(page.Body, "<script"))
 	}
 }
 

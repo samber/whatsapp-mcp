@@ -562,6 +562,30 @@ a.brand:hover {
   }
 }
 
+/* Inside a button: the loader of a form being submitted (permission page). The
+   spinner takes the button's text colour so it reads on the blue button. */
+.spinner.small {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-width: 2px;
+  border-color: color-mix(in srgb, var(--on-blue) 35%, transparent);
+  border-top-color: var(--on-blue);
+}
+
+/* A form being submitted: the choices stay as they are but cannot change, and
+   the button no longer lifts on hover. */
+form[aria-busy="true"] .choices {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.button:disabled {
+  cursor: progress;
+  transform: none;
+  box-shadow: none;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
