@@ -80,7 +80,12 @@ func OpenContainer(st *store.Store, kr *crypto.Keyring, log *slog.Logger) (*secu
 		return nil, err
 	}
 
-	return securestore.WrapContainer(inner, kr, st.AccountLIDs), nil
+	db, err := st.WhatsmeowPool()
+	if err != nil {
+		return nil, err
+	}
+
+	return securestore.WrapContainer(inner, kr, st.AccountLIDs, db), nil
 }
 
 // NewClient builds the whatsmeow client of dev, the one constructor the app

@@ -23,6 +23,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -58,8 +59,10 @@ var (
 // sealedColumns lists every encrypted column, for Rekey.
 var sealedColumns = []column{colSession, colSenderKey, colAppStateSyncKey, colMessageSecret, colPrivacyToken, colNCTSalt}
 
-// Store is whatsmeow's SQLStore with the methods that read or write an
-// encrypted column overridden. Every other method is the embedded one.
+// Store is whatsmeow's SQLStore with some methods overridden: those that read
+// or write an encrypted column, and the two pre-key generators (prekeys.go),
+// overridden for commit batching and mutual exclusion, not encryption (pre-keys
+// stay in clear). Every other method is the embedded one.
 type Store struct {
 	*sqlstore.SQLStore
 
@@ -68,15 +71,19 @@ type Store struct {
 	// alternate-id lookups of GetMessageSecret and GetPrivacyToken go through
 	// it: whatsmeow's SQL for them reads its shared LID table instead.
 	lids wastore.LIDStore
+	// db is the pool of the SQLStore, for the one-statement pre-key insert.
+	db *sql.DB
+	// preKeyMu serializes pre-key generation (see prekeys.go).
+	preKeyMu sync.Mutex
 }
 
 var _ wastore.AllSessionSpecificStores = (*Store)(nil)
 
 // Wrap returns inner sealing and opening its secret columns with kr, and
 // resolving alternate ids (LID or phone number) through lids, the account's
-// own LID store.
-func Wrap(inner *sqlstore.SQLStore, kr *crypto.Keyring, lids wastore.LIDStore) *Store {
-	return &Store{SQLStore: inner, kr: kr, lids: lids}
+// own LID store. db is the pool inner runs on.
+func Wrap(inner *sqlstore.SQLStore, kr *crypto.Keyring, lids wastore.LIDStore, db *sql.DB) *Store {
+	return &Store{SQLStore: inner, kr: kr, lids: lids, db: db}
 }
 
 // seal encrypts v for col. nil stays nil, so a missing value stays missing

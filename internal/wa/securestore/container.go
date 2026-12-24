@@ -2,6 +2,7 @@ package securestore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	wastore "go.mau.fi/whatsmeow/store"
@@ -49,14 +50,18 @@ type Container struct {
 
 	kr   *crypto.Keyring
 	lids LIDStoreFactory
+	// db is the pool whatsmeow's container runs on, for the wrapper's
+	// one-statement pre-key insert.
+	db *sql.DB
 }
 
 var _ wastore.DeviceContainer = (*Container)(nil)
 
 // WrapContainer returns inner handing out wrapped devices that seal with kr
-// and read and write their LID pairs through lids.
-func WrapContainer(inner *sqlstore.Container, kr *crypto.Keyring, lids LIDStoreFactory) *Container {
-	return &Container{Container: inner, kr: kr, lids: lids}
+// and read and write their LID pairs through lids. db must be the pool inner
+// was built on: devices insert a batch of pre-keys on it in one statement.
+func WrapContainer(inner *sqlstore.Container, kr *crypto.Keyring, lids LIDStoreFactory, db *sql.DB) *Container {
+	return &Container{Container: inner, kr: kr, lids: lids, db: db}
 }
 
 // Apply makes dev's stores, LID store and container go through the wrapper,
@@ -67,7 +72,7 @@ func WrapContainer(inner *sqlstore.Container, kr *crypto.Keyring, lids LIDStoreF
 func Apply(dev *wastore.Device, kr *crypto.Keyring) error {
 	switch c := dev.Container.(type) {
 	case *Container:
-		return WrapContainer(c.Container, kr, c.lids).wrap(dev)
+		return WrapContainer(c.Container, kr, c.lids, c.db).wrap(dev)
 	case *sqlstore.Container:
 		return errBareContainer
 	default:
@@ -133,14 +138,14 @@ func (c *Container) storesFor(dev *wastore.Device, lids *accountLIDs) (*Store, e
 	switch s := dev.Sessions.(type) {
 	case *Store:
 		if s.kr != c.kr || s.lids != wastore.LIDStore(lids) {
-			return Wrap(s.SQLStore, c.kr, lids), nil
+			return Wrap(s.SQLStore, c.kr, lids, c.db), nil
 		}
 
 		return nil, nil
 	case *sqlstore.SQLStore:
-		return Wrap(s, c.kr, lids), nil
+		return Wrap(s, c.kr, lids, c.db), nil
 	case nil:
-		return Wrap(sqlstore.NewSQLStore(c.Container, *dev.ID), c.kr, lids), nil
+		return Wrap(sqlstore.NewSQLStore(c.Container, *dev.ID), c.kr, lids, c.db), nil
 	default:
 		return nil, errForeignStore
 	}
