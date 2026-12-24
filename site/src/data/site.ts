@@ -110,11 +110,11 @@ export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; descriptio
  * the privacy policy, which give the technical detail.
  */
 export const STORED: readonly string[] = [
-  'Your WhatsApp account id (it contains your phone number) and your device id',
+  'Your WhatsApp account id and your device id',
   'Your WhatsApp session: some secrets encrypted, device keys, contacts and phone numbers in clear',
   'Per chat: its id, plus the id, direction and time of its last message',
   'Per joined group: its name and member count',
-  'Per group whose members were listed: the id, name, phone number and admin flag of each member. The WhatsApp client library also stores their id-to-number mappings with its other contact data',
+  'Per group whose members were listed: the id, name, phone number and admin flag of each member.',
   'Which assistant apps connected, such as Claude or ChatGPT',
 ];
 

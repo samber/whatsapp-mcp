@@ -10,7 +10,7 @@ const FIELDS = [
   { label: 'Family', value: 'Lunch needs a time', filled: true },
 ];
 // Kinds of chat the assistant can tell apart.
-const LABELS = ['Unread', 'Groups', 'Contacts', 'Recent'];
+const LABELS = ['Contacts', 'Groups'];
 ---
 
 <section class="features wrap" aria-labelledby="features-title">
@@ -58,7 +58,7 @@ const LABELS = ['Unread', 'Groups', 'Contacts', 'Recent'];
     <article class="tile labels reveal" aria-labelledby="labels-title">
       <div class="tile-text">
         <h3 id="labels-title">Reply when you decide</h3>
-        <p class="muted">Find a contact or a group by name. Sending is not available yet on the hosted service; once it opens, the assistant will write the reply you ask for, one message per recipient.</p>
+        <p class="muted">Find a contact or a group by name. Sending is available upon demand; the assistant will write the reply you ask for, one message per recipient.</p>
       </div>
       <div class="ui" aria-hidden="true">
         <ul class="chips">
