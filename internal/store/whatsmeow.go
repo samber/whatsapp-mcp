@@ -205,6 +205,12 @@ func (s *Store) PurgeUnreferenced(ctx context.Context) error {
 	return whatsmeowTx(ctx, db, "purge unreferenced", func(tx *sql.Tx) error { return purgeUnreferenced(ctx, tx) })
 }
 
+// WhatsmeowPool returns the whatsmeow pool, opening and upgrading it first. The
+// securestore wrapper runs its one-statement pre-key batch insert on it.
+func (s *Store) WhatsmeowPool() (*sql.DB, error) {
+	return s.whatsmeowDB()
+}
+
 // whatsmeowDB returns the whatsmeow pool, opening and upgrading it first.
 func (s *Store) whatsmeowDB() (*sql.DB, error) {
 	if _, err := s.WhatsmeowContainer(nil); err != nil {

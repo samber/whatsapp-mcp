@@ -98,28 +98,40 @@ func openInner(t *testing.T) (*sqlstore.Container, string) {
 		t.Fatalf("WhatsmeowContainer: %v", err)
 	}
 
-	testLIDs.Store(c, st.AccountLIDs)
+	pool, err := st.WhatsmeowPool()
+	if err != nil {
+		t.Fatalf("WhatsmeowPool: %v", err)
+	}
+
+	testLIDs.Store(c, testWiring{lids: st.AccountLIDs, db: pool})
 
 	return c, path
 }
 
-// testLIDs maps a test container to the per-account LID store factory of its
-// database, so wrapTest wraps it the way OpenContainer does.
+// testWiring is what wrapTest needs from the store a test container was opened
+// on: its per-account LID store factory and its whatsmeow pool.
+type testWiring struct {
+	lids func(types.JID) wastore.LIDStore
+	db   *sql.DB
+}
+
+// testLIDs maps a test container to its testWiring, so wrapTest wraps it the
+// way OpenContainer does.
 var testLIDs sync.Map
 
-// wrapTest is securestore.WrapContainer with the account LID stores of inner's database.
+// wrapTest is securestore.WrapContainer with the account LID stores and pool of inner's database.
 func wrapTest(inner *sqlstore.Container, kr *crypto.Keyring) *securestore.Container {
-	lids, ok := testLIDs.Load(inner)
+	v, ok := testLIDs.Load(inner)
 	if !ok {
 		panic("wrapTest: container not opened by openInner")
 	}
 
-	factory, ok := lids.(func(types.JID) wastore.LIDStore)
+	w, ok := v.(testWiring)
 	if !ok {
-		panic("wrapTest: registered LID factory has an unexpected type")
+		panic("wrapTest: registered wiring has an unexpected type")
 	}
 
-	return securestore.WrapContainer(inner, kr, factory)
+	return securestore.WrapContainer(inner, kr, w.lids, w.db)
 }
 
 func deviceJID() types.JID {
@@ -900,7 +912,7 @@ func TestApply_BareContainerRefused(t *testing.T) {
 // Pre-key tests: whatsmeow generates a pre-key batch on the first pairing
 // (812 keys) with one autocommitted INSERT per key. On a slow disk every commit
 // is an fsync that holds the write lock, which starves the app pool past its
-// busy timeout. The wrapper must commit a batch once.
+// busy timeout. The wrapper must commit a batch once, with one INSERT.
 
 const (
 	// firstPairingPreKeys is the batch size whatsmeow asks for after the first
@@ -962,7 +974,7 @@ func requireDistinctKeyIDs(t *testing.T, ks []*keys.PreKey) {
 	}
 }
 
-// A first-pairing batch is one write transaction: the file change counter moves
+// A first-pairing batch is one INSERT statement: the file change counter moves
 // by 1, not by one per key.
 func TestSecureStore_PreKeysGeneratedInOneCommit(t *testing.T) {
 	t.Parallel()
@@ -987,6 +999,106 @@ func TestSecureStore_PreKeysGeneratedInOneCommit(t *testing.T) {
 
 	if delta := fileChangeCounter(t, path) - before; delta != 1 {
 		t.Errorf("change counter moved by %d, want exactly 1 commit", delta)
+	}
+}
+
+// A second call returns the stored unuploaded keys first and inserts only the
+// missing ones, in one statement, continuing the key ids.
+func TestSecureStore_PreKeysTopUpAfterStoredKeys(t *testing.T) {
+	t.Parallel()
+
+	const (
+		firstBatch  = 5
+		secondBatch = 8
+	)
+
+	ctx := context.Background()
+	dev, _, path := wrappedDevice(t, testKeyring(t, newKey(t)))
+
+	first, err := dev.PreKeys.GetOrGenPreKeys(ctx, firstBatch)
+	if err != nil {
+		t.Fatalf("first GetOrGenPreKeys: %v", err)
+	}
+
+	before := fileChangeCounter(t, path)
+
+	second, err := dev.PreKeys.GetOrGenPreKeys(ctx, secondBatch)
+	if err != nil {
+		t.Fatalf("second GetOrGenPreKeys: %v", err)
+	}
+
+	if len(second) != secondBatch {
+		t.Fatalf("got %d keys, want %d", len(second), secondBatch)
+	}
+
+	requireDistinctKeyIDs(t, second)
+
+	for i, k := range second {
+		if want := uint32(i + 1); k.KeyID != want {
+			t.Errorf("key %d has id %d, want %d", i, k.KeyID, want)
+		}
+	}
+
+	for i, k := range first {
+		if k.KeyID != second[i].KeyID || *k.Priv != *second[i].Priv {
+			t.Errorf("stored key %d was not returned as it was", i)
+		}
+	}
+
+	if delta := fileChangeCounter(t, path) - before; delta != 1 {
+		t.Errorf("top-up moved the change counter by %d, want 1", delta)
+	}
+}
+
+// whatsmeow's own pre-key methods work on rows the wrapper inserted: a stored
+// key reads back, marking uploaded counts it, and a single key takes the next id.
+func TestSecureStore_PreKeysReadableByWhatsmeow(t *testing.T) {
+	t.Parallel()
+
+	const batch = 8
+
+	ctx := context.Background()
+	dev, _, _ := wrappedDevice(t, testKeyring(t, newKey(t)))
+
+	made, err := dev.PreKeys.GetOrGenPreKeys(ctx, batch)
+	if err != nil {
+		t.Fatalf("GetOrGenPreKeys: %v", err)
+	}
+
+	got, err := dev.PreKeys.GetPreKey(ctx, batch)
+	if err != nil || got == nil || *got.Priv != *made[batch-1].Priv {
+		t.Errorf("GetPreKey(%d) = %v, %v, want the stored key", batch, got, err)
+	}
+
+	if err := dev.PreKeys.MarkPreKeysAsUploaded(ctx, batch); err != nil {
+		t.Fatalf("MarkPreKeysAsUploaded: %v", err)
+	}
+
+	single, err := dev.PreKeys.GenOnePreKey(ctx)
+	if err != nil || single.KeyID != batch+1 {
+		t.Fatalf("GenOnePreKey = %v, %v, want id %d", single, err, batch+1)
+	}
+
+	if n, err := dev.PreKeys.UploadedPreKeyCount(ctx); err != nil || n != batch+1 {
+		t.Errorf("UploadedPreKeyCount = %d, %v, want %d", n, err, batch+1)
+	}
+}
+
+// A request above the statement's bound is refused before anything is stored.
+func TestSecureStore_PreKeysRefuseOversizedBatch(t *testing.T) {
+	t.Parallel()
+
+	const oversizedBatch = 10001
+
+	dev, _, path := wrappedDevice(t, testKeyring(t, newKey(t)))
+
+	got, err := dev.PreKeys.GetOrGenPreKeys(context.Background(), oversizedBatch)
+	if err == nil || got != nil {
+		t.Fatalf("GetOrGenPreKeys(%d) = %d keys, %v, want nil and an error", oversizedBatch, len(got), err)
+	}
+
+	if rows := preKeyRows(t, path); rows != 0 {
+		t.Errorf("%d rows stored by a refused batch, want 0", rows)
 	}
 }
 
@@ -1015,9 +1127,9 @@ func TestSecureStore_PreKeysRollBackTogether(t *testing.T) {
 }
 
 // A batch and single-key calls running together all succeed with distinct ids.
-// It guards the lock order: the batch holds the SQLite write lock and
-// GenOnePreKey holds whatsmeow's pre-key lock, so without one lock taken in
-// the same order by both, each would wait for the other until the busy timeout.
+// It guards the mutual exclusion of the generators: both read the highest key
+// id before inserting, so without a shared lock they could pick the same id
+// and one insert would fail on the primary key.
 func TestSecureStore_PreKeyGenerationConcurrent(t *testing.T) {
 	t.Parallel()
 

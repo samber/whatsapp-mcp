@@ -21,7 +21,7 @@ const ifaceDeviceContainer = "DeviceContainer"
 // overridden lists, per whatsmeow store interface, the methods the wrapper
 // declares itself: each reads or writes one of the encrypted blob columns,
 // except GetOrGenPreKeys and GenOnePreKey, overridden for commit batching and
-// lock order (pre-keys stay in clear).
+// mutual exclusion (pre-keys stay in clear).
 var overridden = map[string][]string{
 	"SessionStore":         {"GetSession", "GetManySessions", "PutSession", "PutManySessions"},
 	"PreKeyStore":          {"GetOrGenPreKeys", "GenOnePreKey"},
@@ -35,7 +35,7 @@ var overridden = map[string][]string{
 
 // passThrough lists the methods left to whatsmeow, each checked to read or
 // write no encrypted column in Go (the two pre-key generators are overridden
-// above, for commit batching and lock order, not encryption): they touch addresses, ids, counters,
+// above, for commit batching and mutual exclusion, not encryption): they touch addresses, ids, counters,
 // public keys, names or settings, or copy or delete blobs in SQL without
 // reading them. LIDStore is not whatsmeow's own: Device.LIDs is replaced by the
 // account's store (store.AccountLIDs, held by accountLIDs, which embeds it and
