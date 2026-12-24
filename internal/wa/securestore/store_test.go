@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -894,6 +895,191 @@ func TestApply_BareContainerRefused(t *testing.T) {
 	if bare.LIDs != wastore.LIDStore(c.LIDMap) || bare.Container != c.Container {
 		t.Error("a refused device was changed")
 	}
+}
+
+// Pre-key tests: whatsmeow generates a pre-key batch on the first pairing
+// (812 keys) with one autocommitted INSERT per key. On a slow disk every commit
+// is an fsync that holds the write lock, which starves the app pool past its
+// busy timeout. The wrapper must commit a batch once.
+
+const (
+	// firstPairingPreKeys is the batch size whatsmeow asks for after the first
+	// pairing, the case that starved other writers in production.
+	firstPairingPreKeys = 812
+	// concurrentSingleKeys is how many GenOnePreKey calls race the batch.
+	concurrentSingleKeys = 8
+	// changeCounterOffset and changeCounterLen locate SQLite's file change
+	// counter in the database header (big-endian uint32, bytes 24 to 27).
+	changeCounterOffset = 24
+	changeCounterLen    = 4
+	// rollbackFromKeyID is the first key id the trigger of the rollback test
+	// refuses, so some inserts succeed before the failing one.
+	rollbackFromKeyID = 5
+	// rollbackBatch is the batch size of the rollback test, above rollbackFromKeyID.
+	rollbackBatch = 10
+)
+
+// fileChangeCounter reads the database header's change counter. In rollback
+// journal mode it grows by 1 per committed write transaction.
+func fileChangeCounter(t *testing.T, path string) uint32 {
+	t.Helper()
+
+	b, err := readDBFile(path)
+	if err != nil {
+		t.Fatalf("read database: %v", err)
+	}
+
+	if len(b) < changeCounterOffset+changeCounterLen {
+		t.Fatalf("database file is %d bytes, too short for a header", len(b))
+	}
+
+	return binary.BigEndian.Uint32(b[changeCounterOffset : changeCounterOffset+changeCounterLen])
+}
+
+// preKeyRows counts the rows of whatsmeow_pre_keys with a plain SQLite reader.
+func preKeyRows(t *testing.T, path string) int {
+	t.Helper()
+
+	return len(rawColumn(t, path, "whatsmeow_pre_keys", "key"))
+}
+
+// requireDistinctKeyIDs fails unless every key is non-nil and ids are all different.
+func requireDistinctKeyIDs(t *testing.T, ks []*keys.PreKey) {
+	t.Helper()
+
+	seen := make(map[uint32]struct{}, len(ks))
+
+	for i, k := range ks {
+		if k == nil {
+			t.Fatalf("key %d is nil", i)
+		}
+
+		if _, dup := seen[k.KeyID]; dup {
+			t.Fatalf("key id %d returned twice", k.KeyID)
+		}
+
+		seen[k.KeyID] = struct{}{}
+	}
+}
+
+// A first-pairing batch is one write transaction: the file change counter moves
+// by 1, not by one per key.
+func TestSecureStore_PreKeysGeneratedInOneCommit(t *testing.T) {
+	t.Parallel()
+
+	dev, _, path := wrappedDevice(t, testKeyring(t, newKey(t)))
+	before := fileChangeCounter(t, path)
+
+	got, err := dev.PreKeys.GetOrGenPreKeys(context.Background(), firstPairingPreKeys)
+	if err != nil {
+		t.Fatalf("GetOrGenPreKeys: %v", err)
+	}
+
+	if len(got) != firstPairingPreKeys {
+		t.Fatalf("got %d keys, want %d", len(got), firstPairingPreKeys)
+	}
+
+	requireDistinctKeyIDs(t, got)
+
+	if rows := preKeyRows(t, path); rows != firstPairingPreKeys {
+		t.Errorf("%d rows in whatsmeow_pre_keys, want %d", rows, firstPairingPreKeys)
+	}
+
+	if delta := fileChangeCounter(t, path) - before; delta != 1 {
+		t.Errorf("change counter moved by %d, want exactly 1 commit", delta)
+	}
+}
+
+// A failure on any key rolls back the whole batch: no key is returned and none
+// stays stored.
+func TestSecureStore_PreKeysRollBackTogether(t *testing.T) {
+	t.Parallel()
+
+	dev, _, path := wrappedDevice(t, testKeyring(t, newKey(t)))
+
+	rawExec(t, path, fmt.Sprintf(`CREATE TRIGGER refuse_late_pre_keys BEFORE INSERT ON whatsmeow_pre_keys
+		WHEN NEW.key_id >= %d BEGIN SELECT RAISE(ABORT, 'test'); END`, rollbackFromKeyID))
+
+	got, err := dev.PreKeys.GetOrGenPreKeys(context.Background(), rollbackBatch)
+	if err == nil {
+		t.Fatal("GetOrGenPreKeys: err = nil, want the trigger's failure")
+	}
+
+	if got != nil {
+		t.Errorf("got %d keys with an error, want nil", len(got))
+	}
+
+	if rows := preKeyRows(t, path); rows != 0 {
+		t.Errorf("%d rows left after a failed batch, want 0", rows)
+	}
+}
+
+// A batch and single-key calls running together all succeed with distinct ids.
+// It guards the lock order: the batch holds the SQLite write lock and
+// GenOnePreKey holds whatsmeow's pre-key lock, so without one lock taken in
+// the same order by both, each would wait for the other until the busy timeout.
+func TestSecureStore_PreKeyGenerationConcurrent(t *testing.T) {
+	t.Parallel()
+
+	dev, _, path := wrappedDevice(t, testKeyring(t, newKey(t)))
+	ctx := context.Background()
+
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		all  []*keys.PreKey
+		errs = make(chan error, concurrentSingleKeys+1)
+	)
+
+	wg.Go(func() {
+		batch, err := dev.PreKeys.GetOrGenPreKeys(ctx, firstPairingPreKeys)
+		if err != nil {
+			errs <- fmt.Errorf("GetOrGenPreKeys: %w", err)
+
+			return
+		}
+
+		mu.Lock()
+
+		all = append(all, batch...)
+
+		mu.Unlock()
+	})
+
+	for range concurrentSingleKeys {
+		wg.Go(func() {
+			k, err := dev.PreKeys.GenOnePreKey(ctx)
+			if err != nil {
+				errs <- fmt.Errorf("GenOnePreKey: %w", err)
+
+				return
+			}
+
+			mu.Lock()
+
+			all = append(all, k)
+
+			mu.Unlock()
+		})
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Error(err)
+	}
+
+	want := firstPairingPreKeys + concurrentSingleKeys
+	if rows := preKeyRows(t, path); rows != want {
+		t.Errorf("%d rows, want %d", rows, want)
+	}
+
+	if len(all) != want {
+		t.Fatalf("%d keys returned, want %d", len(all), want)
+	}
+
+	requireDistinctKeyIDs(t, all)
 }
 
 // requireSharedLIDs fails unless dev still holds whatsmeow's shared LID map,

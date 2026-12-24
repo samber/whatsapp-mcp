@@ -23,10 +23,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/util/keys"
 
 	"github.com/samber/whatsapp-mcp/internal/crypto"
 )
@@ -58,12 +60,23 @@ var (
 // sealedColumns lists every encrypted column, for Rekey.
 var sealedColumns = []column{colSession, colSenderKey, colAppStateSyncKey, colMessageSecret, colPrivacyToken, colNCTSalt}
 
-// Store is whatsmeow's SQLStore with the methods that read or write an
-// encrypted column overridden. Every other method is the embedded one.
+// Store is whatsmeow's SQLStore with some methods overridden: those that read
+// or write an encrypted column, and the two pre-key generators, overridden for
+// commit batching and lock order, not encryption (pre-keys stay in clear).
+// Every other method is the embedded one.
 type Store struct {
 	*sqlstore.SQLStore
 
 	kr *crypto.Keyring
+	// preKeyMu orders pre-key generation. GetOrGenPreKeys runs in one write
+	// transaction, which takes the SQLite write lock at its first statement,
+	// then whatsmeow's own preKeyLock (unexported, taken by both generators).
+	// GenOnePreKey takes preKeyLock, then its INSERT needs the write lock. Run
+	// together, each would hold what the other waits for until the busy
+	// timeout. Both generators therefore take preKeyMu first, and
+	// GetOrGenPreKeys keeps it until its transaction has ended. The order is
+	// always preKeyMu, write transaction, preKeyLock.
+	preKeyMu sync.Mutex
 	// lids is the account's own LID store, the one the device holds. The
 	// alternate-id lookups of GetMessageSecret and GetPrivacyToken go through
 	// it: whatsmeow's SQL for them reads its shared LID table instead.
@@ -77,6 +90,43 @@ var _ wastore.AllSessionSpecificStores = (*Store)(nil)
 // own LID store.
 func Wrap(inner *sqlstore.SQLStore, kr *crypto.Keyring, lids wastore.LIDStore) *Store {
 	return &Store{SQLStore: inner, kr: kr, lids: lids}
+}
+
+// GetOrGenPreKeys returns count unuploaded pre-keys, generating the missing
+// ones. whatsmeow commits one INSERT per generated key: the first pairing asks
+// for 812, which is 812 fsyncs holding the write lock, long enough to starve
+// the app's own writers past their busy timeout. It runs in one transaction
+// here, so the batch commits once and a failure stores none of it.
+func (s *Store) GetOrGenPreKeys(ctx context.Context, count uint32) ([]*keys.PreKey, error) {
+	s.preKeyMu.Lock()
+	defer s.preKeyMu.Unlock()
+
+	var out []*keys.PreKey
+
+	err := s.DoDecryptionTxn(ctx, func(txCtx context.Context) error {
+		ks, err := s.SQLStore.GetOrGenPreKeys(txCtx, count)
+		if err != nil {
+			return err
+		}
+
+		out = ks
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// GenOnePreKey generates one pre-key: a single INSERT, so no transaction. It
+// only takes preKeyMu, to keep the lock order of preKeyMu's comment.
+func (s *Store) GenOnePreKey(ctx context.Context) (*keys.PreKey, error) {
+	s.preKeyMu.Lock()
+	defer s.preKeyMu.Unlock()
+
+	return s.SQLStore.GenOnePreKey(ctx)
 }
 
 // seal encrypts v for col. nil stays nil, so a missing value stays missing
