@@ -13,6 +13,7 @@ export const MCP_SITES: readonly McpSite[] = [
   { name: 'Clever Cloud MCP', url: 'https://clevercloud-mcp.samber.dev' },
   { name: 'Google Contacts MCP', url: 'https://google-contacts-mcp.samber.dev' },
   { name: 'Google Meet MCP', url: 'https://google-meet-mcp.samber.dev' },
+  { name: 'Google Search Console MCP', url: 'https://google-search-console-mcp.samber.dev' },
   { name: 'Tesla Companion MCP', url: 'https://tesla-mcp.samber.dev' },
   { name: 'Trakt MCP', url: 'https://trakt-mcp.samber.dev' },
   { name: 'WhatsApp MCP', url: 'https://whatsapp-mcp.samber.dev' },
