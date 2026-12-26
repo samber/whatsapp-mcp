@@ -84,6 +84,7 @@ make build        # every package, then CGO_ENABLED=0 dist/whatsapp-mcp
 ## CI and automation
 
 - `test.yml`: push to `main` and PRs; matrix Go `go.mod` + `stable`; `make build`, `make test`, `make coverage`, Codecov upload.
+- `deploy.yml`: push to `main`, original repository only (never forks); deploys to Clever Cloud with `clever-tools@latest` through `npx` (secrets `CLEVER_TOKEN` and `CLEVER_SECRET`, variable `CLEVER_APP_ID`).
 - `lint.yml`: push to `main`, PRs, weekly cron, manual; `golangci-lint-action` with `.golangci.yml` on Go `stable`, 120 s timeout.
 - `security.yml`: push to `main`, PRs, weekly cron, manual; Bearer, CodeQL, Trivy. `govulncheck` job commented out.
 - `site.yml`: push to `main` and PRs touching `site/**`, workflow, or `internal/tools/*.go` (dist gate reads tool constants); Node from `site/package.json` engines; `npm ci`, `check`, `build`, `test`, `verify` (`build` first: tests read `dist/`).
