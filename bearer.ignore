@@ -1,0 +1,74 @@
+{
+  "9dc3ba9d15029c22f6525b181064542c_0": {
+    "author": "samber",
+    "comment": "internal/mcpauth/pages.go: the only template.JS value is the one fixed inline script of the page (RenderPageWithScript), allowed by its SHA-256 in the CSP; never built from request data.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "5ea493f4e67763476a879400b7c50c74_0": {
+    "author": "samber",
+    "comment": "site/scripts/copy-assets.mjs: logs a build-time path constant and the file system error, never user data.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "4839385328f28525111d2beb8e04ec8c_0": {
+    "author": "samber",
+    "comment": "internal/store/account_lids.go: Statement holds only constant text and \"?\" placeholders; every value is bound as an argument.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "5c24e8a1e2d40464df3fb0e2f6dad9cd_0": {
+    "author": "samber",
+    "comment": "internal/store/anchors.go: Statement holds only constant text and \"?\" placeholders; every value is bound as an argument.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "5c24e8a1e2d40464df3fb0e2f6dad9cd_1": {
+    "author": "samber",
+    "comment": "internal/store/anchors.go: Statement holds only constant text and \"?\" placeholders; every value is bound as an argument.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "6475214b6615c0a57384fa43ccd5f161_0": {
+    "author": "samber",
+    "comment": "internal/store/group_names.go: Statement holds only constant text and \"?\" placeholders; every value is bound as an argument.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "c5401d1badce745adad8b4bda994a4b5_0": {
+    "author": "samber",
+    "comment": "internal/store/waitlist.go: Statement holds only constant text and \"?\" placeholders; every value is bound as an argument.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "734b8e914d5cffe2a8a51157b70ffdb0_0": {
+    "author": "samber",
+    "comment": "internal/store/whatsmeow_lid.go: Statement holds only constant text and \"?\" placeholders; every value is bound as an argument.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "da91a03f37fc3fed54d391c218cacd26_0": {
+    "author": "samber",
+    "comment": "internal/wa/securestore/prekeys.go: Statement holds only constant text and \"?\" placeholders; every value is bound as an argument.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "9f2af94f03c2c6ed7347481e55327adf_0": {
+    "author": "samber",
+    "comment": "cmd/whatsapp-mcp/lock_unix.go: the path is the operator's own database path from a flag, not request input.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "1755772bbda3dd5390ea8df042e0862a_0": {
+    "author": "samber",
+    "comment": "internal/store/store.go: the path is the operator's own database path from a flag, not request input.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  },
+  "d93d0f488d36fdc788ee66ff98da09bf_0": {
+    "author": "samber",
+    "comment": "internal/waauth/pages.go: data URI built from our own PNG bytes, never from input.",
+    "false_positive": true,
+    "ignored_at": "2026-12-29T14:30:00.000Z"
+  }
+}
