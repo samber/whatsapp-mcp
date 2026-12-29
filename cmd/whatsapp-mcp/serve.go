@@ -63,13 +63,24 @@ const (
 	idleTimeout = 120 * time.Second
 )
 
+// newLogger returns the JSON logger of serve and makes it the default. Every
+// line that names a user by id also carries a human-readable label once the
+// store is open: the caller gives the returned labeler its lookup then.
+func newLogger(stdout io.Writer, level slog.Level) (*slog.Logger, *obs.UserLabeler) {
+	labeler := obs.NewUserLabeler()
+
+	log := slog.New(labeler.Wrap(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: level})))
+	slog.SetDefault(log)
+
+	return log, labeler
+}
+
 // runServe runs the HTTP server until ctx is done, then stops within
 // shutdownTimeout: the background jobs stop taking new work, requests
 // drain (serveUntilDone), the jobs end, pending chat anchors are written, the
 // WhatsApp sessions disconnect and the store closes last. Logs go to stdout as JSON.
 func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err error) {
-	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
-	slog.SetDefault(log)
+	log, labeler := newLogger(stdout, cfg.LogLevel)
 
 	if cfg.LogLevel <= slog.LevelDebug {
 		log.WarnContext(ctx, msgDebugPersonalData)
@@ -101,6 +112,8 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 	// defer then does nothing.
 	closeStore := sync.OnceValue(st.Close)
 	stopped := false
+
+	labeler.SetLookup(st.UserLabel)
 
 	defer func() {
 		if !stopped {

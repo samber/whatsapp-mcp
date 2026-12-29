@@ -98,6 +98,9 @@ type Store struct {
 	// written to users.last_seen_at. FlushTouches drains it.
 	pendingTouches map[string]time.Time
 
+	// labels holds the log label of every user, in memory (labels.go).
+	labels userLabels
+
 	wmMu sync.Mutex
 	// wmDB is the whatsmeow pool on the same file, nil until WhatsmeowContainer
 	// first runs; wmContainer is the container built on it.
@@ -145,8 +148,15 @@ func OpenWithLogger(ctx context.Context, path string, kr *crypto.Keyring, log *s
 
 	db.SetMaxOpenConns(maxOpenConns)
 
-	s := &Store{db: db, path: path, kr: kr, auth: mcpauth.OpenStore(db, nil), now: time.Now, waitlistCap: MaxWaitlistRows, pendingTouches: make(map[string]time.Time)}
+	s := &Store{
+		db: db, path: path, kr: kr, auth: mcpauth.OpenStore(db, nil), now: time.Now, waitlistCap: MaxWaitlistRows,
+		pendingTouches: make(map[string]time.Time), labels: userLabels{m: make(map[string]labelEntry)},
+	}
 	if err := s.init(ctx, path); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+
+	if err := s.loadLabels(ctx); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 
