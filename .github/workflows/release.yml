@@ -56,3 +56,4 @@ jobs:
       with:
         name: ${{ inputs.semver }}
         tag_name: ${{ inputs.semver }}
+        generate_release_notes: true
