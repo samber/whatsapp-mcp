@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -483,6 +484,9 @@ func TestSendMessages_ReplyAndMentionDescriptionsAndSchema(t *testing.T) {
 	}
 }
 
+// logTimePattern matches the "time" field of a JSON log line.
+var logTimePattern = regexp.MustCompile(`"time":"[^"]*",`)
+
 // TestSendMessages_LogHasNoReplyOrMentions requires that no log line carries
 // the quoted message's id or text, nor a mentioned id.
 func TestSendMessages_LogHasNoReplyOrMentions(t *testing.T) {
@@ -495,7 +499,9 @@ func TestSendMessages_LogHasNoReplyOrMentions(t *testing.T) {
 	h.send(replyItem(replyGroup, "no token", "3EB0SECRETQUOTE", memberPN))
 	h.send(replyItem(replyGroup, "@"+memberPNNumber, "UNKNOWN-ID-77", memberPN))
 
-	logs := h.logs.String()
+	// The timestamp is nine random-looking digits: "4711" shows up in one of
+	// them about once in a thousand runs, so only the rest of the line is checked.
+	logs := logTimePattern.ReplaceAllString(h.logs.String(), "")
 	if !strings.Contains(logs, toolSendMessages) {
 		t.Fatalf("positive control: no log line names the tool:\n%s", logs)
 	}
