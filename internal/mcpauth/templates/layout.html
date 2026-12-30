@@ -3,7 +3,7 @@ The layout every page shares: the product's header and footer around one
 page. A page file defines "title" and "main". The pages carry no inline
 style and no third-party URL: the page CSP allows none. Only a page rendered
 with RenderPageWithScript carries a script, one inline script the CSP allows
-by hash.
+by hash. The layout emits an empty script element and renderPage fills it.
 */}}
 {{define "layout" -}}
 <!doctype html>
@@ -57,8 +57,8 @@ by hash.
 {{- end}}
 </div>
 </footer>
-{{- with .Script}}
-<script>{{.}}</script>
+{{- if .HasScript}}
+<script></script>
 {{- end}}
 </body>
 </html>
