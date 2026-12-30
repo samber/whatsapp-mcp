@@ -15,7 +15,7 @@ import (
 // labelTestJID is a made-up account JID; labelTestMasked is its logged form.
 const (
 	labelTestJID    = "33612345678@s.whatsapp.net"
-	labelTestMasked = `"user":"+33*******78"`
+	labelTestMasked = `"user":"+33*****5678"`
 )
 
 //nolint:paralleltest // newLogger replaces the process default logger.

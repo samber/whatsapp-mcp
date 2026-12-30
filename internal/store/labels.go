@@ -30,19 +30,20 @@ const (
 	// maskedHead and maskedTail are the digits of the account number a label
 	// keeps: enough to tell users apart in a log, too few to dial.
 	maskedHead = 2
-	maskedTail = 2
-	// minAccountDigits is the shortest E.164 number: a shorter user part is not
-	// a phone number and gets no label.
-	minAccountDigits = 7
+	maskedTail = 4
+	// minAccountDigits keeps at least 3 digits hidden between the head and the
+	// tail: a shorter user part gets no label, so a short number is never shown
+	// almost whole. Real numbers have 9 digits or more.
+	minAccountDigits = maskedHead + maskedTail + 3
 	// maskChar replaces every digit between the kept head and tail.
 	maskChar = "*"
 )
 
 // userLabel is the one place that decides what a log line shows for a user: the
-// account's phone number with all but its first 2 and last 2 digits hidden.
+// account's phone number with all but its first 2 and last 4 digits hidden.
 func userLabel(u User) string { return maskAccount(u.WAJID) }
 
-// maskAccount masks the phone number inside an account JID (+33*******78). A JID
+// maskAccount masks the phone number inside an account JID (+33*****5678). A JID
 // of another server or with a user part that is not a number gets no label, so
 // nothing but a masked number is ever returned.
 func maskAccount(waJID string) string {

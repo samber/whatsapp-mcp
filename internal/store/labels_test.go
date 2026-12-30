@@ -9,20 +9,20 @@ import (
 const (
 	// testAccountJID is a made-up account JID; its user part is a fake number.
 	testAccountJID = "33612345678@s.whatsapp.net"
-	// testAccountLabel is testAccountJID masked: first 2 and last 2 digits kept.
-	testAccountLabel = "+33*******78"
+	// testAccountLabel is testAccountJID masked: first 2 and last 4 digits kept.
+	testAccountLabel = "+33*****5678"
 )
 
 func TestMaskAccount(t *testing.T) {
 	t.Parallel()
 
 	for jid, want := range map[string]string{
-		testAccountJID:                     "+33*******78",
-		"33612345678:7@s.whatsapp.net":     "+33*******78",
-		"4915123456789.0:3@s.whatsapp.net": "+49*********89",
-		"1234567@s.whatsapp.net":           "+12***67",
-		"123456@s.whatsapp.net":            "",
-		"abc1234567@s.whatsapp.net":        "",
+		testAccountJID:                     testAccountLabel,
+		"33612345678:7@s.whatsapp.net":     testAccountLabel,
+		"4915123456789.0:3@s.whatsapp.net": "+49*******6789",
+		"123456789@s.whatsapp.net":         "+12***6789",
+		"12345678@s.whatsapp.net":          "",
+		"abc123456789@s.whatsapp.net":      "",
 		"33612345678@lid":                  "",
 		"33612345678":                      "",
 		"":                                 "",
