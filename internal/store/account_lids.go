@@ -3,9 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
@@ -198,19 +198,19 @@ func (a *AccountLIDs) GetManyLIDsForPNs(ctx context.Context, pns []types.JID) (m
 	return result, nil
 }
 
+// lidChunkSQL reads the pairs of one account for the numbers of a JSON array.
+const lidChunkSQL = `SELECT lid, pn FROM account_lid_map WHERE our_jid = ? AND pn IN (SELECT value FROM json_each(?))`
+
 // readChunk reads the pairs of one slice of numbers and hands each to visit.
 func (a *AccountLIDs) readChunk(ctx context.Context, db *sql.DB, chunk []string, visit func(lid, pn string)) (err error) {
-	args := make([]any, 0, len(chunk)+1)
-	args = append(args, a.our)
-
-	for _, u := range chunk {
-		args = append(args, u)
+	// One bound JSON array instead of one placeholder per number: the
+	// statement text never depends on the input.
+	numbers, err := json.Marshal(chunk)
+	if err != nil {
+		return fmt.Errorf("store: LID lookup: %w", err)
 	}
 
-	//nolint:gosec // G202: the statement holds only "?" placeholders, never a value
-	query := `SELECT lid, pn FROM account_lid_map WHERE our_jid = ? AND pn IN (?` + strings.Repeat(", ?", len(chunk)-1) + `)`
-
-	rows, err := db.QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, lidChunkSQL, a.our, string(numbers))
 	if err != nil {
 		return fmt.Errorf("store: LID lookup: %w", err)
 	}
