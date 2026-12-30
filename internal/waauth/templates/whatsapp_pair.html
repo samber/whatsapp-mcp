@@ -1,10 +1,11 @@
 {{define "title"}}Scan the code{{end}}
 
 {{/*
-The pairing page. Its script swaps in the next QR code without reloading, so
-text typed in the phone field survives, and reloads the page to finish once
-WhatsApp confirms the link. Without script, a meta refresh reloads the whole
-page instead. The QR image is inline (data URI): the code never appears in a
+The pairing page. Its script swaps in the next QR code, and the linking code,
+without reloading, so text typed in the phone field survives (the data-slot
+blocks are what it replaces), and reloads the page to finish once WhatsApp
+confirms the link or the codes ran out. Without script, a meta refresh reloads
+the whole page instead. The QR image is inline (data URI): the code never appears in a
 URL or on disk.
 */}}
 {{define "main" -}}
@@ -31,17 +32,21 @@ URL or on disk.
 <li><span>Go to Settings, then Linked devices, then Link a device.</span></li>
 <li><span>Scan this code. This page moves on by itself once the link is made.</span></li>
 </ol>
+<div data-slot="qr">
 {{- with .Data.QR}}
 <p><img class="qr" src="{{.}}" alt="QR code to scan with WhatsApp"></p>
 {{- else}}
 <div class="qr-loading" role="status">
 <span class="spinner" aria-hidden="true"></span>
-<p class="next">Preparing the code. This page reloads in a few seconds.</p>
+<p class="next">Preparing the code. This takes a few seconds.</p>
 </div>
 {{- end}}
+</div>
+<div data-slot="code">
 {{- with .Data.PhoneCode}}
 <p>Or, on your phone, choose Link with phone number instead and enter this code: <strong>{{.}}</strong></p>
 {{- end}}
+</div>
 <form class="phone-form" method="post" action="/oauth/whatsapp/phone">
 <input type="hidden" name="id" value="{{.Data.ID}}">
 <input type="hidden" name="csrf" value="{{.Data.CSRF}}">

@@ -102,7 +102,7 @@ func TestPair_ShowsDataURIQRAndMetaRefresh(t *testing.T) {
 		t.Errorf("QR is not a PNG (%v)", err)
 	}
 
-	for _, want := range []string{`<noscript><meta http-equiv="refresh" content="5"></noscript>`, `action="/oauth/whatsapp/phone"`, `data-state="code"`} {
+	for _, want := range []string{`<noscript><meta http-equiv="refresh" content="5"></noscript>`, `action="/oauth/whatsapp/phone"`, `data-state="code"`, `data-slot="qr"`, `data-slot="code"`} {
 		if !strings.Contains(pair.Body, want) {
 			t.Errorf("pair page lacks %q", want)
 		}
