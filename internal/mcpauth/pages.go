@@ -122,9 +122,11 @@ func parsePage(layout *template.Template, fsys fs.FS, name string) (*template.Te
 type pageView struct {
 	Brand brandView
 	Data  any
-	// Script is the page's one inline script; empty for every page but one
-	// rendered by RenderPageWithScript.
-	Script template.JS
+	// HasScript makes the layout emit an empty script element, the place
+	// where renderPage puts the page's one inline script. It is true only for
+	// a page rendered by RenderPageWithScript. The script text itself never
+	// goes through the template engine.
+	HasScript bool
 }
 
 // brandView is the product's identity as the layout shows it.
@@ -298,7 +300,11 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 
 	err := errUnknownPage
 	if t, ok := s.pages[name]; ok {
-		err = t.ExecuteTemplate(&buf, tmplLayout, pageView{Brand: s.brand, Data: data, Script: template.JS(script)}) //nolint:gosec // G203: script is the app's fixed code, see RenderPageWithScript
+		err = t.ExecuteTemplate(&buf, tmplLayout, pageView{Brand: s.brand, Data: data, HasScript: script != ""})
+	}
+
+	if err == nil && script != "" {
+		err = placeScript(&buf, script)
 	}
 
 	if err != nil {
@@ -319,6 +325,31 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	if _, err := buf.WriteTo(w); err != nil {
 		s.log.DebugContext(r.Context(), "mcpauth: write page", slog.Any("error", err))
 	}
+}
+
+// scriptPlaceholder is the empty script element the layout emits for a page
+// with a script. The layout cannot carry the script itself: html/template
+// would quote it as a JavaScript string, and handing it over as template.JS
+// would be a trusted-type conversion of a function argument.
+const scriptPlaceholder = "<script></script>"
+
+// errScriptPlaceholder reports a layout that did not emit exactly one
+// placeholder: the script would be missing or doubled.
+var errScriptPlaceholder = errors.New("mcpauth: page does not carry exactly one script placeholder")
+
+// placeScript puts script in the placeholder of the rendered page in buf. The
+// page data cannot forge a second placeholder: html/template escapes every
+// "<" it writes.
+func placeScript(buf *bytes.Buffer, script string) error {
+	if bytes.Count(buf.Bytes(), []byte(scriptPlaceholder)) != 1 {
+		return errScriptPlaceholder
+	}
+
+	page := bytes.Replace(buf.Bytes(), []byte(scriptPlaceholder), []byte("<script>"+script+"</script>"), 1)
+	buf.Reset()
+	_, err := buf.Write(page)
+
+	return err
 }
 
 // scriptCSP is the page CSP plus permission for script alone, by hash, and
