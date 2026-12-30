@@ -415,3 +415,16 @@ func TestGet_RedirectRefusedWhenNotFollowing(t *testing.T) {
 		t.Fatalf("the redirect target saw %d requests, want 0", n)
 	}
 }
+
+func TestGet_RefusesNonHTTPS(t *testing.T) {
+	t.Parallel()
+
+	th := newTestHost(t, writeBody(mediaTypeJSON, `{}`))
+
+	for _, target := range []string{"http://example.com/doc", "ftp://example.com/doc", "//example.com/doc", "example.com/doc"} {
+		_, _, err := th.guard(newMutableClock().now).get(t.Context(), target, testFetchMaxBytes, mediaTypeJSON)
+		if !errors.Is(err, errNotHTTPS) {
+			t.Errorf("get(%q) error = %v, want errNotHTTPS", target, err)
+		}
+	}
+}

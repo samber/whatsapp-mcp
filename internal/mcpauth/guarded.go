@@ -61,6 +61,8 @@ var (
 	// errForbiddenAddress reports a fetch target or redirect that resolves to
 	// a non-public address (SSRF guard).
 	errForbiddenAddress = errors.New("mcpauth: fetch target resolves to a non-public address")
+	// errNotHTTPS reports a fetch target that is not an https URL.
+	errNotHTTPS = errors.New("mcpauth: fetch: not an https URL")
 	// errFetchBudgetSpent reports a fetch refused because the guard's global
 	// budget is spent: a passing condition, like an outage.
 	errFetchBudgetSpent = errors.New("mcpauth: outbound fetch budget spent, retry later")
@@ -217,6 +219,12 @@ func (g *guardedClient) get(ctx context.Context, rawURL string, maxBytes int64, 
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, nil, errors.New("mcpauth: fetch: not a URL")
+	}
+
+	// Callers check the scheme too, but this client is the SSRF guard: it
+	// refuses plain HTTP itself, whoever calls it.
+	if u.Scheme != schemeHTTPS {
+		return nil, nil, errNotHTTPS
 	}
 
 	if err := g.checkLiteralHost(u); err != nil {

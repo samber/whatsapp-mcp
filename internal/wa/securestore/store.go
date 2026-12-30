@@ -40,20 +40,56 @@ const altTries = 3
 // names the table and column, never the value or the row's address.
 var ErrUnreadable = errors.New("securestore: stored secret does not decrypt")
 
-// column names one encrypted blob column; the pair is the blob's AAD.
+// column names one encrypted blob column; the pair is the blob's AAD. The two
+// statements of Rekey are written out per column, never built from the names,
+// so no SQL text is ever assembled at run time.
 type column struct {
 	table, name string
+	// readSQL lists the column's non-NULL values with their rowid.
+	readSQL string
+	// writeSQL replaces the value of one row (arguments: value, rowid).
+	writeSQL string
 }
 
 // The six encrypted columns (whatsmeow schema v16). No sqlstore query compares
 // them in SQL or checks their length, so ciphertext breaks no lookup.
 var (
-	colSession         = column{"whatsmeow_sessions", "session"}
-	colSenderKey       = column{"whatsmeow_sender_keys", "sender_key"}
-	colAppStateSyncKey = column{"whatsmeow_app_state_sync_keys", "key_data"}
-	colMessageSecret   = column{"whatsmeow_message_secrets", "key"}
-	colPrivacyToken    = column{"whatsmeow_privacy_tokens", "token"}
-	colNCTSalt         = column{"whatsmeow_nct_salt", "salt"}
+	colSession = column{
+		table:    "whatsmeow_sessions",
+		name:     "session",
+		readSQL:  "SELECT rowid, session FROM whatsmeow_sessions WHERE session IS NOT NULL",
+		writeSQL: "UPDATE whatsmeow_sessions SET session = ? WHERE rowid = ?",
+	}
+	colSenderKey = column{
+		table:    "whatsmeow_sender_keys",
+		name:     "sender_key",
+		readSQL:  "SELECT rowid, sender_key FROM whatsmeow_sender_keys WHERE sender_key IS NOT NULL",
+		writeSQL: "UPDATE whatsmeow_sender_keys SET sender_key = ? WHERE rowid = ?",
+	}
+	colAppStateSyncKey = column{
+		table:    "whatsmeow_app_state_sync_keys",
+		name:     "key_data",
+		readSQL:  "SELECT rowid, key_data FROM whatsmeow_app_state_sync_keys WHERE key_data IS NOT NULL",
+		writeSQL: "UPDATE whatsmeow_app_state_sync_keys SET key_data = ? WHERE rowid = ?",
+	}
+	colMessageSecret = column{
+		table:    "whatsmeow_message_secrets",
+		name:     "key",
+		readSQL:  "SELECT rowid, key FROM whatsmeow_message_secrets WHERE key IS NOT NULL",
+		writeSQL: "UPDATE whatsmeow_message_secrets SET key = ? WHERE rowid = ?",
+	}
+	colPrivacyToken = column{
+		table:    "whatsmeow_privacy_tokens",
+		name:     "token",
+		readSQL:  "SELECT rowid, token FROM whatsmeow_privacy_tokens WHERE token IS NOT NULL",
+		writeSQL: "UPDATE whatsmeow_privacy_tokens SET token = ? WHERE rowid = ?",
+	}
+	colNCTSalt = column{
+		table:    "whatsmeow_nct_salt",
+		name:     "salt",
+		readSQL:  "SELECT rowid, salt FROM whatsmeow_nct_salt WHERE salt IS NOT NULL",
+		writeSQL: "UPDATE whatsmeow_nct_salt SET salt = ? WHERE rowid = ?",
+	}
 )
 
 // sealedColumns lists every encrypted column, for Rekey.
@@ -465,9 +501,7 @@ func Rekey(ctx context.Context, tx *sql.Tx, kr *crypto.Keyring, beforeWrite func
 				}
 			}
 
-			//nolint:gosec // G201: table and column come from the fixed sealedColumns list
-			query := fmt.Sprintf(`UPDATE %s SET %s = ? WHERE rowid = ?`, col.table, col.name)
-			if _, err := tx.ExecContext(ctx, query, ct, r.rowid); err != nil {
+			if _, err := tx.ExecContext(ctx, col.writeSQL, ct, r.rowid); err != nil {
 				return rewritten, fmt.Errorf("securestore: rekey %s.%s: %w", col.table, col.name, err)
 			}
 
@@ -481,10 +515,7 @@ func Rekey(ctx context.Context, tx *sql.Tx, kr *crypto.Keyring, beforeWrite func
 // readColumn loads every non-NULL value of col before any rewrite, so no
 // UPDATE runs while the SELECT's cursor is open on the transaction.
 func readColumn(ctx context.Context, tx *sql.Tx, col column) (out []sealedRow, err error) {
-	//nolint:gosec // G201: table and column come from the fixed sealedColumns list
-	query := fmt.Sprintf(`SELECT rowid, %s FROM %s WHERE %s IS NOT NULL`, col.name, col.table, col.name)
-
-	rows, err := tx.QueryContext(ctx, query)
+	rows, err := tx.QueryContext(ctx, col.readSQL)
 	if err != nil {
 		return nil, fmt.Errorf("securestore: rekey read %s.%s: %w", col.table, col.name, err)
 	}

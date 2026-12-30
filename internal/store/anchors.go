@@ -52,7 +52,10 @@ WHERE excluded.ts > chat_anchors.ts`
 	// (ties broken by chat_jid so the outcome is deterministic).
 	evictAnchorsSQL = `DELETE FROM chat_anchors WHERE user_id = ? AND chat_jid IN (
     SELECT chat_jid FROM chat_anchors WHERE user_id = ? ORDER BY ts DESC, chat_jid LIMIT -1 OFFSET ?)`
-	anchorColumns = `chat_jid, msg_id, from_me, ts`
+	// listAnchorsSQL and getAnchorSQL select the columns scanAnchor reads, in
+	// its order.
+	listAnchorsSQL = `SELECT chat_jid, msg_id, from_me, ts FROM chat_anchors WHERE user_id = ? ORDER BY ts DESC, chat_jid`
+	getAnchorSQL   = `SELECT chat_jid, msg_id, from_me, ts FROM chat_anchors WHERE user_id = ? AND chat_jid = ?`
 )
 
 // Validate reports whether the anchor can be stored at now: a chat id with
@@ -200,7 +203,7 @@ func upsertUserAnchors(ctx context.Context, tx *sql.Tx, userID string, as []Anch
 // Anchors lists a user's anchors, newest first.
 func (s *Store) Anchors(ctx context.Context, userID string) (anchors []Anchor, err error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+anchorColumns+` FROM chat_anchors WHERE user_id = ? ORDER BY ts DESC, chat_jid`, userID)
+		listAnchorsSQL, userID)
 	if err != nil {
 		return nil, fmt.Errorf("store: anchors: %w", err)
 	}
@@ -226,7 +229,7 @@ func (s *Store) Anchors(ctx context.Context, userID string) (anchors []Anchor, e
 // Anchor returns one chat's anchor of a user; ok is false when there is none.
 func (s *Store) Anchor(ctx context.Context, userID, chatJID string) (Anchor, bool, error) {
 	a, err := scanAnchor(s.db.QueryRowContext(ctx,
-		`SELECT `+anchorColumns+` FROM chat_anchors WHERE user_id = ? AND chat_jid = ?`, userID, chatJID))
+		getAnchorSQL, userID, chatJID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Anchor{}, false, nil
 	}
