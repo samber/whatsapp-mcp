@@ -93,9 +93,10 @@ const CNIL_URL = 'https://www.cnil.fr/';
     <li>Any token in clear.</li>
   </ul>
   <p>
-    At the default log level, each tool call writes one log line: the tool name, an internal user id, the duration, the
-    status and the number of results. At that level, arguments and results are not logged, and message text, chat names,
-    contact names, phone numbers and tokens never are.
+    At the default log level, each tool call writes one log line: the tool name, an internal user id, your phone number
+    with all but its first 2 and last 4 digits hidden, the duration, the status and the number of results. At that
+    level, arguments and results are not logged, and message text, chat names, contact names, full phone numbers and
+    tokens never are.
   </p>
 
   <h2>Read receipts, presence and what contacts can see</h2>

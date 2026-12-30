@@ -489,7 +489,7 @@ Group member lists are read from WhatsApp when asked; for each group whose membe
 
 Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear. The database file is not encrypted as a whole.
 
-The server writes message content to no log. Logs carry the internal user id and error types only.
+The server writes message content to no log. Logs carry the internal user id, a masked form of the account's phone number (first 2 and last 4 digits) and error types only.
 
 ## 10. In-memory state and buffers
 
