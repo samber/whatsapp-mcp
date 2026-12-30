@@ -23,6 +23,7 @@ func exercise(m *Metrics) {
 	m.SessionDeath("banned")
 	m.Undecryptable("unavailable")
 	m.ClientEnded("kept")
+	m.ScheduledMessage("sent")
 	m.WaitlistSignup()
 	m.PhoneCodeRefused("rate")
 	m.SetAnchorsStored(3)
@@ -264,6 +265,7 @@ func TestMetrics_RuntimeFamilies(t *testing.T) {
 		"session_deaths_total":             {"reason"},
 		"undecryptable_messages_total":     {"kind"},
 		"client_disconnects_total":         {labelResult},
+		"scheduled_messages_total":         {labelResult},
 		"waitlist_signups_total":           nil,
 		"pairing_phone_code_refused_total": {"reason"},
 		"subscriptions_active":             nil,

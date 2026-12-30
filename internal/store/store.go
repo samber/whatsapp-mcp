@@ -83,7 +83,7 @@ type Store struct {
 	db *sql.DB
 	// path is the database file, which the whatsmeow pool opens a second time.
 	path string
-	// kr is the keyring Open receives; no column is encrypted yet.
+	// kr is the keyring Open receives: it seals the text of scheduled messages.
 	kr *crypto.Keyring
 	// auth is the shared authorization server's store on db; user deletion
 	// removes its rows inside its own transaction.

@@ -114,6 +114,10 @@ func TestCensus_Counts(t *testing.T) {
 		t.Fatalf("insert waitlist: %v", err)
 	}
 
+	if _, err := s.AddScheduled(ctx, schedMsg(t, "sm_census", censusClock.Add(time.Hour)), 5); err != nil {
+		t.Fatalf("AddScheduled: %v", err)
+	}
+
 	got, err := s.Census(ctx, censusClock)
 	if err != nil {
 		t.Fatalf("Census: %v", err)
@@ -121,7 +125,7 @@ func TestCensus_Counts(t *testing.T) {
 
 	want := Census{
 		Users: 2, ClientsCIMD: 2, ClientsDCR: 1, Connections: 2,
-		ConnectionsRead: 2, ConnectionsWrite: 2, Groups: 2, Waitlist: 1, ActiveHour: 1, ActiveDay: 2,
+		ConnectionsRead: 2, ConnectionsWrite: 2, Groups: 2, Waitlist: 1, Scheduled: 1, ActiveHour: 1, ActiveDay: 2,
 	}
 	if got != want {
 		t.Errorf("Census = %+v, want %+v", got, want)

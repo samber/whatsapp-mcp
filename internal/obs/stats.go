@@ -53,9 +53,10 @@ type stats struct {
 	clients     *prometheus.GaugeVec
 	activeUsers *prometheus.GaugeVec
 
-	scoped   *prometheus.GaugeVec
-	groups   prometheus.Gauge
-	waitlist prometheus.Gauge
+	scoped    *prometheus.GaugeVec
+	groups    prometheus.Gauge
+	waitlist  prometheus.Gauge
+	scheduled prometheus.Gauge
 }
 
 func newStats() *stats {
@@ -88,11 +89,15 @@ func newStats() *stats {
 			Namespace: namespace, Name: "waitlist_entries",
 			Help: "Emails on the waitlist, read at each census.",
 		}),
+		scheduled: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace, Name: "scheduled_messages_pending",
+			Help: "Scheduled messages waiting for their time, sealed on disk, all users, read at each census.",
+		}),
 	}
 }
 
 func (s *stats) collectors() []prometheus.Collector {
-	return []prometheus.Collector{s.users, s.connections, s.clients, s.activeUsers, s.scoped, s.groups, s.waitlist}
+	return []prometheus.Collector{s.users, s.connections, s.clients, s.activeUsers, s.scoped, s.groups, s.waitlist, s.scheduled}
 }
 
 // Census records the counts read from the database. Aggregates only: no label
@@ -112,6 +117,7 @@ func (m *Metrics) Census(c store.Census) {
 	m.stats.scoped.WithLabelValues(ScopeWrite).Set(float64(c.ConnectionsWrite))
 	m.stats.groups.Set(float64(c.Groups))
 	m.stats.waitlist.Set(float64(c.Waitlist))
+	m.stats.scheduled.Set(float64(c.Scheduled))
 }
 
 // Setting is one configured value of the instance, exposed as its own gauge

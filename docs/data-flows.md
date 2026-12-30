@@ -12,7 +12,7 @@ The server reaches a WhatsApp account as a **linked device**, like WhatsApp Web,
 4. [Life of a session](#4-life-of-a-session)
 5. [Inbound messages](#5-inbound-messages)
 6. [Reading chats: `list_chats` and `read_chat`](#6-reading-chats-list_chats-and-read_chat)
-7. [Sending messages](#7-sending-messages)
+7. [Sending messages](#7-sending-messages) and [scheduled messages](#71-scheduled-messages)
 8. [Rate limits and quotas](#8-rate-limits-and-quotas)
 9. [What lives where](#9-what-lives-where)
 10. [In-memory state and buffers](#10-in-memory-state-and-buffers)
@@ -59,7 +59,7 @@ flowchart LR
 Two facts shape the whole design:
 
 - The server is **not** a copy of the chat history. The phone holds it. The server sees a message only when WhatsApp pushes it live, or when the phone answers a history request.
-- Message text is kept **in memory only**, for a limited time. Nothing in the data path writes it to disk or to logs.
+- Message text is kept **in memory only**, for a limited time. Nothing in the data path writes it to disk or to logs, with one exception: the text of a message the user schedules waits on disk, encrypted, until it is sent, cancelled or dropped (see [7.1](#71-scheduled-messages)).
 
 ## 2. Inside the server
 
@@ -355,7 +355,7 @@ Behaviors worth knowing:
 
 ## 7. Sending messages
 
-Three tools write to WhatsApp: `send_messages`, `revoke_messages` and `edit_messages`. They share one batch runner, so all three are batched, paced and quota-limited the same way. The diagram shows `send_messages`.
+Three tools write to WhatsApp at once: `send_messages`, `revoke_messages` and `edit_messages`. They share one batch runner, so all three are batched, paced and quota-limited the same way. The diagram shows `send_messages`. Scheduled messages, which the server sends later through the same runner, are described in [7.1](#71-scheduled-messages).
 
 ```mermaid
 sequenceDiagram
@@ -404,6 +404,36 @@ Rules in code:
 - A sent message enters the buffer like a received one and restarts its chat's retention window.
 - `reply_to` must name a message held in the buffer for that chat; its sender and text fill the quote. `mentions` work in groups only: each id must be a current member (one member request per group per call) and appear as `@<number>` in the text.
 - `revoke_messages` and `edit_messages` act only on the user's own messages held in the buffer: revoke up to 47 hours after sending, edit up to 18 minutes, text messages only. Each change counts as one send in the quotas and spacing. A revoke drops the message from the buffer; an edit replaces its text and keeps its time. Recipients see "This message was deleted" or an "Edited" label; notification previews and backups on their phones can keep the old text.
+
+### 7.1 Scheduled messages
+
+`schedule_messages` stores a text message to send later, `list_scheduled_messages` shows what waits and what happened to earlier ones, and `cancel_scheduled_messages` removes waiting ones. They are write tools: hidden and refused in read-only mode like `send_messages`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Assistant
+    participant T as schedule_messages
+    participant D as SQLite
+    participant S as Scheduler (every 10 s)
+    participant W as WhatsApp
+
+    C->>T: items: to, text, send_at, ref
+    T->>T: resolve recipient, check 1 min to 30 days ahead, 50 waiting at most
+    T->>D: insert row, text sealed with the keyring
+    Note over S: at the due time
+    S->>D: claim due rows, mark them sending
+    S->>S: check the write permission again, then wait for spacing, buckets and quotas
+    S->>W: send text, one message at a time
+    S->>D: delete the row, whatever the result
+    Note over S: the outcome (sent, failed, unconfirmed, expired, refused, interrupted) is kept in memory for 1 day, without text
+```
+
+- Text only: no `reply_to`, no mentions. The recipient is resolved when scheduling and again when sending, with the same guard as `send_messages` (known chat, contact or group).
+- At most once. A row claimed for sending and left behind by a stop or a crash is deleted at the next start (outcome `interrupted`), never sent. An unconfirmed or failed send is never repeated.
+- A message due while the server was down, the phone unreachable or the account unlinked is sent only if it is less than 30 minutes late. A later one is dropped (outcome `expired`), never sent late. An unlinked account loses its rows with the rest of its data. Temporary failures (phone unavailable, rate limit) release the row until that grace ends.
+- Sending uses the same spacing (2 seconds), write bucket, global bucket and hourly and daily quotas as `send_messages`, under the user's write lock. A stop lets a running send finish and leaves unstarted messages waiting.
+- The row goes when the MCP client that scheduled it disconnects, when the user unlinks, when the session dies, and after 180 days of inactivity.
 
 ## 8. Rate limits and quotas
 
@@ -464,6 +494,7 @@ flowchart LR
         d2["chat_anchors: chat id,<br/>last message id, direction, time"]
         d5["group_names: group name<br/>and member count"]
         d6["group_members: member id, name,<br/>phone number, admin flag"]
+        d7["scheduled_messages: chat id, time,<br/>text sealed with the keyring,<br/>deleted after sending"]
         d3["OAuth rows: clients,<br/>token signatures"]
         d4["whatsmeow tables:<br/>device keys, sessions,<br/>contacts, message ids"]
     end
@@ -477,6 +508,7 @@ flowchart LR
 | Chat titles from history pushes and messages                                                                                                                                                                  | yes                 | never                        | Same as message text                                                     |
 | Joined group name and member count (table `group_names`), refreshed while the user lists chats                                                                                                                | no                  | yes                          | Unlink, session death, or 180 days without use                           |
 | Members of each group whose members were listed (table `group_members`): id, name, number, admin flag, written after each non-empty member read: `list_group_members` or the mention check of `send_messages` | no                  | yes, in clear                | With the user, and when the group is missing from the next group refresh |
+| Text of a scheduled message (table `scheduled_messages`, sealed with the keyring), its chat id and send time, deleted once sent, cancelled or dropped | no |
 | Chat id plus id, direction and time of each chat's last message (anchor)                                                                                                                                      | pending up to 3 min | yes                          | Unlink, session death, or 180 days without use                           |
 | Contacts, phone numbers, message ids needed to decrypt                                                                                                                                                        | no                  | yes, in whatsmeow's tables   | Unlink, session death, or 180 days without use                           |
 | Session secrets (6 columns)                                                                                                                                                                                   | no                  | yes, sealed with AES-256-GCM | Same                                                                     |
@@ -489,7 +521,7 @@ Group member lists are read from WhatsApp when asked; for each group whose membe
 
 Some session secrets are encrypted at rest; device keys, pre-keys, contacts and phone numbers are stored in clear. The database file is not encrypted as a whole.
 
-The server writes message content to no log. Logs carry the internal user id, a masked form of the account's phone number (first 2 and last 4 digits) and error types only.
+Apart from the sealed text of scheduled messages, the server writes message content nowhere on disk, and to no log. Logs carry the internal user id, a masked form of the account's phone number (first 2 and last 4 digits) and error types only.
 
 ## 10. In-memory state and buffers
 

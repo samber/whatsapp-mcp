@@ -14,7 +14,7 @@ func TestMetrics_Census(t *testing.T) {
 	t.Parallel()
 
 	m := NewMetrics(prometheus.NewRegistry())
-	m.Census(store.Census{Users: 5, ClientsCIMD: 3, ClientsDCR: 2, Connections: 7, ConnectionsRead: 6, ConnectionsWrite: 2, Groups: 9, Waitlist: 8, ActiveHour: 1, ActiveDay: 4})
+	m.Census(store.Census{Users: 5, ClientsCIMD: 3, ClientsDCR: 2, Connections: 7, ConnectionsRead: 6, ConnectionsWrite: 2, Groups: 9, Waitlist: 8, Scheduled: 3, ActiveHour: 1, ActiveDay: 4})
 
 	for _, c := range []struct {
 		name string
@@ -31,6 +31,7 @@ func TestMetrics_Census(t *testing.T) {
 		{"connections_with_scope write", testutil.ToFloat64(m.stats.scoped.WithLabelValues(ScopeWrite)), 2},
 		{"groups_stored", testutil.ToFloat64(m.stats.groups), 9},
 		{"waitlist_entries", testutil.ToFloat64(m.stats.waitlist), 8},
+		{"scheduled_messages_pending", testutil.ToFloat64(m.stats.scheduled), 3},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %v, want %v", c.name, c.got, c.want)

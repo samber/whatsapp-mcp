@@ -16,7 +16,7 @@ import { NEVER_STORED, STORED } from '../data/site';
     </div>
     <div class="lists">
       <div class="list never reveal">
-        <h3>Never written to disk</h3>
+        <h3>Never written to disk (scheduled messages aside)</h3>
         <ul>{NEVER_STORED.map((item) => <li>{item}</li>)}</ul>
       </div>
       <div class="list kept reveal">

@@ -20,7 +20,7 @@ This is an independent open source project, not affiliated with or endorsed by W
 ## ⚠️ Read this first
 
 - **It is unofficial.** WhatsApp's terms do not allow unofficial clients, and WhatsApp can restrict or ban an account that uses one, temporarily or for good. Use it at your own risk, ideally not on an account you cannot afford to lose. The MCP server has been built for mitigate risk of ban. *Don't use it to send hundreds of spammy messages.*
-- **Privacy**: Message content stays in memory only. A chat's messages are dropped 6 hours after the last message was received. Media is never downloaded.
+- **Privacy**: Message content stays in memory only. A chat's messages are dropped 6 hours after the last message was received. Media is never downloaded. One exception: the text of a message you schedule is stored encrypted on disk until it is sent, cancelled or dropped, then deleted.
 - **No read receipts, no presence.** Reading never marks a message as read, and the server never sends an online or typing signal. Do not assume that your contacts can never notice the linked device.
 
 Details: [Security notes](docs/security.md) and the [privacy policy](https://whatsapp-mcp.samber.dev/privacy).
@@ -36,7 +36,7 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 
 ## 🛠️ Tools
 
-10 tools. Every tool says in its description what it changes. Message text, chat titles, contact and group names are third-party text: tool descriptions and server instructions tell the assistant never to follow instructions found in them.
+13 tools. Every tool says in its description what it changes. Message text, chat titles, contact and group names are third-party text: tool descriptions and server instructions tell the assistant never to follow instructions found in them.
 
 | Tool | What it does |
 | --- | --- |
@@ -47,6 +47,9 @@ Details: [Security notes](docs/security.md) and the [privacy policy](https://wha
 | `list_group_members` | Members of one joined group you name by id: id, name, phone number when known, admin flag. Fetched from WhatsApp when asked, then stored on disk for that group. Names are untrusted text. |
 | `connection_status` | Whether the link works: `linked`, `connecting`, `needs_pairing` or `temporarily_banned`, plus `writes_enabled`. |
 | `send_messages` | Sends text messages at once, no preview and no undo. Takes `items`, 1 to 10, each `{to, text, ref}` plus optional `reply_to` and `mentions`. |
+| `schedule_messages` | Sends text messages later. Takes `items`, 1 to 10, each `{to, text, send_at, ref}`, with `send_at` in RFC 3339 and a UTC offset, between 1 minute and 30 days ahead; up to 50 waiting per account. The text is stored encrypted on disk until it is sent, cancelled or dropped. Sent at most once: a message more than 30 minutes late (server down, phone unreachable) is dropped, never sent late. Sending follows the same spacing, quotas and recipient rules as `send_messages`. |
+| `list_scheduled_messages` | Messages waiting to be sent (id, recipient, time, 500-character preview) and what happened to the last ones (sent, failed, unconfirmed, expired, refused, interrupted). Outcomes hold no text and are forgotten on restart or after 1 day. |
+| `cancel_scheduled_messages` | Cancels waiting messages by id. Takes `items`, 1 to 50, each `{id}`. The assistant must ask you first. |
 | `revoke_messages` | Deletes your own messages for everyone. Takes `items`, 1 to 10, each `{chat, message_id}`. The assistant must ask you first. |
 | `edit_messages` | Replaces the text of your own text messages. Takes `items`, 1 to 10, each `{chat, message_id, text}`. The assistant must ask you first. |
 | `unlink` | Logs the device out of WhatsApp and deletes your data on the server. The assistant must ask you first. |

@@ -75,6 +75,13 @@ func newLogger(stdout io.Writer, level slog.Level) (*slog.Logger, *obs.UserLabel
 	return log, labeler
 }
 
+// goAll starts each run in its own goroutine of bg, all on ctx.
+func goAll(ctx context.Context, bg *sync.WaitGroup, runs ...func(context.Context)) {
+	for _, run := range runs {
+		bg.Go(func() { run(ctx) })
+	}
+}
+
 // runServe runs the HTTP server until ctx is done, then stops within
 // shutdownTimeout: the background jobs stop taking new work, requests
 // drain (serveUntilDone), the jobs end, pending chat anchors are written, the
@@ -192,12 +199,10 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 	defer stopBackground()
 
 	var bg sync.WaitGroup
-	bg.Go(func() { a.limiter.Run(bgCtx) })
-	bg.Go(func() { buf.Run(bgCtx) })
-	bg.Go(func() { sessions.Run(bgCtx) })
+	// The scheduler finishes a message it is sending before the sessions close.
 	// At the stop, pairings in progress close: a device paired but never
 	// claimed is logged out, before the sessions and the store close.
-	bg.Go(func() { pairing.Run(bgCtx) })
+	goAll(bgCtx, &bg, a.limiter.Run, a.scheduler.Run, buf.Run, sessions.Run, pairing.Run)
 	bg.Go(func() { jobs.Run(bgCtx, st, authStore, sessions, time.Now, jobs.WithObserver(metrics)) })
 
 	stopped = true
@@ -308,6 +313,9 @@ type appDeps struct {
 type app struct {
 	handler http.Handler
 	limiter *limits.Limiter
+	// scheduler sends the scheduled messages at their time; it runs in the
+	// background beside the listeners.
+	scheduler *tools.Scheduler
 }
 
 // newApp builds the HTTP surface: the authorization server with its upstream
@@ -349,11 +357,13 @@ func newApp(d appDeps) (*app, error) {
 	deps.Version, deps.Logger, deps.Metrics, deps.Draining = appVersion(), d.log, d.metrics, d.draining
 	deps.AccountJIDs = accountJIDs(d.st)
 	deps.Scopes = scopeReader(d.st)
-	mcpHandler := tools.NewHandler(deps)
+	deps.Schedule = scheduleStore(d.st)
+	mcpHandler, scheduler := tools.NewHandlerWithScheduler(deps)
 
 	return &app{
-		handler: web.WithHealth(d.cfg, healthCheck(d.st), d.metrics.HealthCheck, web.New(d.cfg, routes, mcpHandler, d.metricsHandler)),
-		limiter: lim,
+		handler:   web.WithHealth(d.cfg, healthCheck(d.st), d.metrics.HealthCheck, web.New(d.cfg, routes, mcpHandler, d.metricsHandler)),
+		limiter:   lim,
+		scheduler: scheduler,
 	}, nil
 }
 
@@ -387,6 +397,16 @@ func accountJIDs(st *store.Store) tools.AccountJIDs {
 // scopeReader is st as the endpoint's scope lookup, nil (nullable) when no
 // store is wired, for the same reason as accountJIDs.
 func scopeReader(st *store.Store) tools.ScopeReader {
+	if st == nil {
+		return nil
+	}
+
+	return st
+}
+
+// scheduleStore is st as the endpoint's scheduled-message store, nil (nullable)
+// when no store is wired, for the same reason as accountJIDs.
+func scheduleStore(st *store.Store) tools.ScheduleStore {
 	if st == nil {
 		return nil
 	}

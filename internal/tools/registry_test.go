@@ -28,17 +28,17 @@ const (
 	// others to arrive while it runs.
 	writeHold = 30 * time.Millisecond
 	// registeredToolCount is the number of tools the catalog registers; the
-	// name of TestRegistryHas10Tools carries it, and tool tasks raise both.
-	registeredToolCount = 10
-	// readOnlyToolCount is the catalog without the three write tools
-	// (send_messages, revoke_messages, edit_messages); the name of
+	// name of TestRegistryHas13Tools carries it, and tool tasks raise both.
+	registeredToolCount = 13
+	// readOnlyToolCount is the catalog without the six write tools
+	// (send_messages, revoke_messages, edit_messages and the three scheduling tools); the name of
 	// TestRegistryHas7ToolsReadOnly carries it.
 	readOnlyToolCount = 7
 )
 
-// TestRegistryHas10Tools pins the catalog size and names, so adding or dropping
+// TestRegistryHas13Tools pins the catalog size and names, so adding or dropping
 // a tool is a deliberate edit of this test.
-func TestRegistryHas10Tools(t *testing.T) {
+func TestRegistryHas13Tools(t *testing.T) {
 	t.Parallel()
 
 	specs := NewServer(offlineDeps()).Specs()
@@ -51,7 +51,7 @@ func TestRegistryHas10Tools(t *testing.T) {
 		names = append(names, s.Name)
 	}
 
-	want := []string{toolListChats, toolReadChat, toolListContacts, toolListGroups, toolListGroupMembers, toolConnectionStatus, toolUnlink, toolSendMessages, toolRevokeMessages, toolEditMessages}
+	want := []string{toolListChats, toolReadChat, toolListContacts, toolListGroups, toolListGroupMembers, toolConnectionStatus, toolUnlink, toolSendMessages, toolRevokeMessages, toolEditMessages, toolScheduleMessages, toolListScheduled, toolCancelScheduled}
 	if slices.Sort(names); !slices.Equal(names, slices.Sorted(slices.Values(want))) {
 		t.Fatalf("catalog tools = %v, want %v", names, want)
 	}
@@ -65,7 +65,7 @@ var destroyPrefixes = []string{"remove_", "cancel_", "delete_", "unlink", "revok
 // Read) and a new prefix must be added here deliberately.
 var accessByPrefix = map[string]Access{
 	"search_": Read, "get_": Read, "list_": Read, "read_": Read, "connection_": Read,
-	"add_": Write, "create_": Write, "update_": Write, "send_": Write,
+	"add_": Write, "create_": Write, "update_": Write, "send_": Write, "schedule_": Write,
 	"remove_": Destroy, "cancel_": Destroy, "delete_": Destroy, "unlink": Destroy, "revoke_": Destroy, "edit_": Destroy,
 }
 

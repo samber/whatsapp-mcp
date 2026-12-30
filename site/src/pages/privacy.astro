@@ -45,6 +45,9 @@ const CNIL_URL = 'https://www.cnil.fr/';
     or fetched in that chat. It is never written to disk or to logs.
   </p>
   <p>
+    One exception: the text of a message you schedule is stored encrypted on disk until it is sent, cancelled or dropped, then deleted. It is never written to logs. The row is deleted as soon as the message is sent, fails, is dropped for being more than 30 minutes late or is cancelled, and with the rest of your data when you unlink, when your session ends or after {INACTIVITY_DAYS} days of inactivity. The hosted service currently runs read-only, so this does not apply to it yet.
+  </p>
+  <p>
     A chat that keeps receiving messages keeps its recent messages in memory while it stays active; the per-user count and
     size caps bound it. Message content means message text and sender names. Restarting the server, an idle
     disconnection, an unlink or the end of your session also empty it. Media is never downloaded: a media message is kept
@@ -87,7 +90,7 @@ const CNIL_URL = 'https://www.cnil.fr/';
 
   <h2>What is never stored</h2>
   <ul>
-    <li>Message text and sender names on disk, or in logs.</li>
+    <li>Message text and sender names on disk, or in logs, apart from the text of messages you schedule (see above).</li>
     <li>Media: it is never downloaded.</li>
     <li>The tool inputs and outputs exchanged with your assistant.</li>
     <li>Any token in clear.</li>

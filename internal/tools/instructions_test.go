@@ -63,6 +63,8 @@ func TestInstructions_Disclosure(t *testing.T) {
 		"untrusted", "does not mark messages as read",
 		"stored on disk until unlink", "180 days",
 		"contact data and message ids",
+		"stored encrypted on disk until it is sent, cancelled or dropped",
+		toolScheduleMessages, toolListScheduled, toolCancelScheduled,
 	} {
 		if !strings.Contains(serverInstructions, want) {
 			t.Errorf("instructions lack %q", want)

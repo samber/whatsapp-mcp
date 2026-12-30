@@ -130,7 +130,7 @@ func (a Allowlist) Allows(accountJID string) bool { return a.matchesAccount(acco
 
 // writeTools are the tools that send an outbound message: they are registered,
 // listed and refused together, by the same rule.
-var writeTools = []string{toolSendMessages, toolRevokeMessages, toolEditMessages}
+var writeTools = []string{toolSendMessages, toolRevokeMessages, toolEditMessages, toolScheduleMessages, toolListScheduled, toolCancelScheduled}
 
 // sendRegistered reports whether the write tools are registered at all: always
 // outside read-only mode, and in read-only mode only for an allowlist, whose
@@ -187,8 +187,15 @@ func (d Deps) scopeGate(ctx context.Context, userID string, spec Spec) error {
 // the allowlist. It is decided at every call from the startup set, with no
 // cache. A user row that is gone reads as false.
 func (d Deps) writesEnabled(ctx context.Context, userID string) (bool, error) {
+	return d.writesEnabledFor(ctx, userID, callerClient(ctx))
+}
+
+// writesEnabledFor is writesEnabled for the OAuth client clientID, which need
+// not be the caller's: the scheduled-message sender asks it for the client that
+// scheduled the message, long after that client's call ended.
+func (d Deps) writesEnabledFor(ctx context.Context, userID, clientID string) (bool, error) {
 	if d.Scopes != nil {
-		granted, err := d.Scopes.Scopes(ctx, userID, callerClient(ctx))
+		granted, err := d.Scopes.Scopes(ctx, userID, clientID)
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
 		}

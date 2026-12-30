@@ -53,6 +53,12 @@ var (
 	// revoked the client's grant (revoked_on_repair, one per client), or could
 	// not (repair_failed, one per pairing).
 	clientEnds = []string{"kept", "unlinked", "error", "revoked_on_repair", "repair_failed", labelOther}
+	// scheduledResults are how a scheduled message ends: scheduled (stored),
+	// cancelled, sent, failed (WhatsApp refused it or the recipient is gone),
+	// unconfirmed (sent, outcome unknown), expired (overdue by more than the
+	// grace), refused (the account may not send any more) or interrupted (the
+	// server stopped while it was being sent).
+	scheduledResults = []string{"scheduled", "cancelled", "sent", "failed", "unconfirmed", "expired", "refused", "interrupted", labelOther}
 	// phoneRefusals are why a linking-code request was refused.
 	phoneRefusals = []string{"rate", "cooldown", "full", labelOther}
 )
@@ -135,6 +141,7 @@ type Metrics struct {
 	phoneRefused     *prometheus.CounterVec
 	undecryptable    *prometheus.CounterVec
 	clientEnded      *prometheus.CounterVec
+	scheduledEnded   *prometheus.CounterVec
 	waitlistSignups  prometheus.Counter
 	anchorsStored    prometheus.Gauge
 
@@ -177,6 +184,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Namespace: namespace,
 			Name:      "client_disconnects_total",
 			Help:      "MCP clients that lost their last token (revoked, reused or expired), by result (kept, unlinked, error).",
+		}, []string{labelResult}),
+		scheduledEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "scheduled_messages_total",
+			Help:      "Scheduled messages by result (scheduled, cancelled, sent, failed, unconfirmed, expired, refused, interrupted).",
 		}, []string{labelResult}),
 		waitlistSignups: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: namespace,
@@ -259,7 +271,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited, m.inFlight, m.inFlightMax, m.inFlightRefused, m.healthChecks,
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
-		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored,
+		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.scheduledEnded, m.waitlistSignups, m.anchorsStored,
 		m.subscribed, m.subscriptions)
 	m.registerLimitMetrics(reg)
 	reg.MustRegister(m.stats.collectors()...)
@@ -405,6 +417,17 @@ func (m *Metrics) ClientEnded(result string) {
 	}
 
 	m.clientEnded.WithLabelValues(fixed(result, clientEnds, labelOther)).Inc()
+}
+
+// ScheduledMessage records one step of a scheduled message's life: result is
+// scheduled, cancelled, sent, failed, unconfirmed, expired, refused or
+// interrupted.
+func (m *Metrics) ScheduledMessage(result string) {
+	if m == nil {
+		return
+	}
+
+	m.scheduledEnded.WithLabelValues(fixed(result, scheduledResults, labelOther)).Inc()
 }
 
 // PhoneCodeRefused records one refused linking-code request.

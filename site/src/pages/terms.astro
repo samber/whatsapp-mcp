@@ -50,11 +50,11 @@ import {
   <p>
     When you connect an assistant, you let it act on your WhatsApp account through a linked device: list your chats, read
     their recent messages and look up your contacts and groups and the members of a group. Group member lists are read from WhatsApp when asked; for each group whose members were listed, each member's id, name, phone number and admin flag are stored on disk until unlink, session death or 180 days of inactivity; the WhatsApp client library also stores the id-to-number mappings of members with its other contact data. The hosted service currently runs read-only: it does not
-    send messages. Once sending is enabled for your account, you also let it send text messages from your account, and delete or edit your own messages.
+    send messages. Once sending is enabled for your account, you also let it send text messages from your account, schedule messages to be sent later, and delete or edit your own messages.
     WhatsApp offers no narrower permission, so the access covers your whole account. You stay responsible for
     what you ask it to do. A message sent through the service goes to a real person. Deleting it for everyone or editing it
     works only within WhatsApp's time limits, and the recipients see "This message was deleted" or an "Edited" label. Message content stays in memory only: a chat's messages are dropped 6 hours after the last
-    message was received, sent or fetched in that chat; what is stored on disk, and for how long, is in the{' '}
+    message was received, sent or fetched in that chat, apart from the text of messages you schedule, which is stored encrypted until it is sent or cancelled; what is stored on disk, and for how long, is in the{' '}
     <a href="/privacy">privacy policy</a>: chat ids and the last message's id, direction and time stay until unlink,
     session death or {INACTIVITY_DAYS} days of inactivity.
   </p>

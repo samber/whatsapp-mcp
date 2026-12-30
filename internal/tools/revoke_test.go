@@ -822,7 +822,8 @@ func TestChange_ReadOnlyAllowlistedAccountListedAndWorks(t *testing.T) {
 	h, _ := newChangeHarness(t, withReadOnly(fakeAccountJIDs{testUserID: allowedJID}, allowedNumber))
 
 	names := toolNames(t, h.session)
-	for _, tool := range writeTools {
+	// The change harness registers only the two change tools.
+	for _, tool := range []string{toolRevokeMessages, toolEditMessages} {
 		if !slices.Contains(names, tool) {
 			t.Errorf("tools list lacks %s for an allowlisted account", tool)
 		}

@@ -38,6 +38,8 @@ type Census struct {
 	Groups int
 	// Waitlist are the emails waiting for sending to open.
 	Waitlist int
+	// Scheduled are the messages waiting for their time, all users.
+	Scheduled int
 	// ActiveHour and ActiveDay count the users last seen within the window. The
 	// last_seen_at flush runs every minute, so a count lags by up to that.
 	ActiveHour, ActiveDay int
@@ -62,6 +64,7 @@ func (s *Store) Census(ctx context.Context, now time.Time) (Census, error) {
 		        (SELECT COUNT(*) FROM user_clients WHERE ' ' || scopes || ' ' LIKE '% ' || ? || ' %'),
 		        (SELECT COUNT(*) FROM group_names),
 		        (SELECT COUNT(*) FROM waitlist),
+		        (SELECT COUNT(*) FROM scheduled_messages),
 		        (SELECT COUNT(*) FROM users WHERE last_seen_at >= ?),
 		        (SELECT COUNT(*) FROM users WHERE last_seen_at >= ?)`,
 		mcpauth.ClientSourceCIMD, mcpauth.ClientSourceDCR,
@@ -69,7 +72,7 @@ func (s *Store) Census(ctx context.Context, now time.Time) (Census, error) {
 		ScopeRead, ScopeWrite,
 		now.Add(-activeHourWindow).Unix(), now.Add(-activeDayWindow).Unix(),
 	).Scan(&c.Users, &c.ClientsCIMD, &c.ClientsDCR, &c.Connections,
-		&c.ConnectionsRead, &c.ConnectionsWrite, &c.Groups, &c.Waitlist, &c.ActiveHour, &c.ActiveDay)
+		&c.ConnectionsRead, &c.ConnectionsWrite, &c.Groups, &c.Waitlist, &c.Scheduled, &c.ActiveHour, &c.ActiveDay)
 	if err != nil {
 		return Census{}, fmt.Errorf("store: census: %w", err)
 	}

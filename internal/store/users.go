@@ -349,6 +349,7 @@ var deleteUserChildren = []string{
 	`DELETE FROM group_names WHERE user_id = ?`,
 	`DELETE FROM group_members WHERE user_id = ?`,
 	`DELETE FROM user_clients WHERE user_id = ?`,
+	`DELETE FROM scheduled_messages WHERE user_id = ?`,
 }
 
 // DeleteUser removes a user with every token the
@@ -586,7 +587,7 @@ func (s *Store) DeleteClientScopes(ctx context.Context, userID, clientID string)
 		return fmt.Errorf("store: delete client scopes: %w", err)
 	}
 
-	return nil
+	return s.DeleteClientScheduled(ctx, userID, clientID)
 }
 
 // DeleteUserIfAbandoned deletes the user like DeleteUser, but only while no
@@ -687,6 +688,11 @@ func (s *Store) EndOtherClients(ctx context.Context, userID, exceptClientID stri
 	if _, err := s.db.ExecContext(ctx,
 		`DELETE FROM user_clients WHERE user_id = ? AND client_id <> ?`, userID, exceptClientID); err != nil {
 		return 0, fmt.Errorf("store: end other clients: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM scheduled_messages WHERE user_id = ? AND client_id <> ?`, userID, exceptClientID); err != nil {
+		return 0, fmt.Errorf("store: end other clients: scheduled messages: %w", err)
 	}
 
 	var failed error
