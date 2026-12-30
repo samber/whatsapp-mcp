@@ -200,7 +200,7 @@ func ensureDataDir(dir string, log *slog.Logger) error {
 // create a missing file with a wider mode, and an existing wide file would stay
 // readable until a later chmod.
 func createPrivateFile(path string) error {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, fileMode) //nolint:gosec // G304: operator-supplied path
+	f, err := openInDir(path, os.O_RDWR|os.O_CREATE, fileMode)
 	if err != nil {
 		return fmt.Errorf("store: create db file: %w", err)
 	}
@@ -210,6 +210,32 @@ func createPrivateFile(path string) error {
 	}
 
 	return nil
+}
+
+// openInDir opens the file at path through an os.Root on its directory, so the
+// open can only reach that directory: the name cannot climb out of it, nor
+// follow a symlink out of it. The path comes from the operator's own
+// configuration, never from a request.
+func openInDir(path string, flag int, perm fs.FileMode) (*os.File, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+
+	f, openErr := root.OpenFile(filepath.Base(path), flag, perm)
+	if closeErr := root.Close(); closeErr != nil {
+		if f != nil {
+			closeErr = errors.Join(closeErr, f.Close())
+		}
+
+		return nil, closeErr
+	}
+
+	if openErr != nil {
+		return nil, openErr
+	}
+
+	return f, nil
 }
 
 // AuthStore returns the shared authorization server's store on this database,
