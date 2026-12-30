@@ -1042,6 +1042,8 @@ func (s *liveSession) confirm(chat string) {
 func (s *liveSession) onHistory(e historyEvent) {
 	listing := e.Kind == historyRecent || e.Kind == historyBootstrap
 
+	s.countSystemEntries(e)
+
 	for _, hc := range e.Chats {
 		s.m.buf.Add(s.userID, toBuf(hc.Msgs)...)
 
@@ -1071,6 +1073,21 @@ func (s *liveSession) onHistory(e historyEvent) {
 
 		if e.Kind == historyRecent {
 			s.signalRecent(true)
+		}
+	}
+}
+
+// countSystemEntries counts the system entries of a history answer to a
+// request. Pushes are left out: the question the count answers is whether the
+// phone sends such entries when paged back, and a push at pairing would blur it.
+func (s *liveSession) countSystemEntries(e historyEvent) {
+	if e.Kind != historyOnDemand || s.m.hooks.HistorySystemEntries == nil {
+		return
+	}
+
+	for _, typ := range []string{SystemSecurity, SystemDevice, SystemGroup, SystemCall, SystemOther} {
+		if n := e.System[typ]; n > 0 {
+			s.m.hooks.HistorySystemEntries(typ, n)
 		}
 	}
 }

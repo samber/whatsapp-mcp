@@ -22,10 +22,11 @@ const opPair = "pair"
 // matches the rows; a failed count keeps the last value.
 func sessionHooks(metrics *obs.Metrics, st *store.Store, log *slog.Logger) wa.Hooks {
 	return wa.Hooks{
-		SessionDeath:    metrics.SessionDeath,
-		UpstreamRequest: metrics.UpstreamRequest,
-		Undecryptable:   metrics.Undecryptable,
-		AnchorsFlushed:  func(ctx context.Context) { refreshAnchorsStored(ctx, metrics, st, log) },
+		SessionDeath:         metrics.SessionDeath,
+		UpstreamRequest:      metrics.UpstreamRequest,
+		Undecryptable:        metrics.Undecryptable,
+		HistorySystemEntries: metrics.HistorySystemEntries,
+		AnchorsFlushed:       func(ctx context.Context) { refreshAnchorsStored(ctx, metrics, st, log) },
 	}
 }
 

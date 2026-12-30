@@ -22,6 +22,7 @@ func exercise(m *Metrics) {
 	m.UpstreamRequest("send", "ok")
 	m.SessionDeath("banned")
 	m.Undecryptable("unavailable")
+	m.HistorySystemEntries("security", 2)
 	m.ClientEnded("kept")
 	m.WaitlistSignup()
 	m.PhoneCodeRefused("rate")
@@ -56,7 +57,7 @@ func TestMetrics_NoUserLabels(t *testing.T) {
 		t.Fatal("no metric gathered")
 	}
 
-	allowed := map[string]bool{"tool": true, "status": true, "kind": true, labelOp: true, labelResult: true, labelReason: true}
+	allowed := map[string]bool{"tool": true, "status": true, "kind": true, labelOp: true, labelResult: true, labelReason: true, labelType: true}
 
 	for _, f := range families {
 		if !strings.HasPrefix(f.GetName(), metricPrefix) {
@@ -263,6 +264,7 @@ func TestMetrics_RuntimeFamilies(t *testing.T) {
 		"anchors_dropped_total":            nil,
 		"session_deaths_total":             {"reason"},
 		"undecryptable_messages_total":     {"kind"},
+		"history_system_entries_total":     {"type"},
 		"client_disconnects_total":         {labelResult},
 		"waitlist_signups_total":           nil,
 		"pairing_phone_code_refused_total": {"reason"},

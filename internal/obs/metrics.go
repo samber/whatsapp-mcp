@@ -23,6 +23,7 @@ const (
 	labelResult = "result"
 	labelReason = "reason"
 	labelOp     = "op"
+	labelType   = "type"
 
 	// StreamServerCap is the reason of a listen stream refused because the
 	// server-wide cap was reached. It is the only value of the reason label of
@@ -47,6 +48,9 @@ var (
 	// undecryptableKinds are the kinds of unreadable message (wa.UndecryptableFailed,
 	// wa.UndecryptableUnavailable).
 	undecryptableKinds = []string{"undecryptable", "unavailable", labelOther}
+	// systemEntryTypes are the types of system entry of a history answer
+	// (wa.SystemSecurity and the others).
+	systemEntryTypes = []string{"security", "device", "group", "call", labelOther}
 	// clientEnds are what the end of an MCP client did: its last token went
 	// and it kept the user (another client holds it), unlinked it, or failed;
 	// or a new pairing found the previous device removed on the phone and
@@ -134,6 +138,7 @@ type Metrics struct {
 	sessionDeaths    *prometheus.CounterVec
 	phoneRefused     *prometheus.CounterVec
 	undecryptable    *prometheus.CounterVec
+	systemEntries    *prometheus.CounterVec
 	clientEnded      *prometheus.CounterVec
 	waitlistSignups  prometheus.Counter
 	anchorsStored    prometheus.Gauge
@@ -173,6 +178,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name:      "undecryptable_messages_total",
 			Help:      "Messages that reached a session unreadable and are lost to it, by kind (undecryptable, unavailable).",
 		}, []string{labelKind}),
+		systemEntries: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "history_system_entries_total",
+			Help:      "System entries (not messages) in history answers to a request, by type (security, device, group, call, other).",
+		}, []string{labelType}),
 		clientEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "client_disconnects_total",
@@ -259,7 +269,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.rateLimited, m.inFlight, m.inFlightMax, m.inFlightRefused, m.healthChecks,
 		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused,
-		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.clientEnded, m.waitlistSignups, m.anchorsStored,
+		m.upstreamRequests, m.sessionDeaths, m.phoneRefused, m.undecryptable, m.systemEntries, m.clientEnded, m.waitlistSignups, m.anchorsStored,
 		m.subscribed, m.subscriptions)
 	m.registerLimitMetrics(reg)
 	reg.MustRegister(m.stats.collectors()...)
@@ -395,6 +405,16 @@ func (m *Metrics) Undecryptable(kind string) {
 	}
 
 	m.undecryptable.WithLabelValues(fixed(kind, undecryptableKinds, labelOther)).Inc()
+}
+
+// HistorySystemEntries records n system entries of one type in a history
+// answer.
+func (m *Metrics) HistorySystemEntries(typ string, n int) {
+	if m == nil || n <= 0 {
+		return
+	}
+
+	m.systemEntries.WithLabelValues(fixed(typ, systemEntryTypes, labelOther)).Add(float64(n))
 }
 
 // ClientEnded records one MCP client that lost its grant, by what happened:
