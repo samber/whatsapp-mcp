@@ -112,6 +112,9 @@ type Hooks struct {
 	// Undecryptable runs for each message that reached a session unreadable,
 	// with UndecryptableFailed or UndecryptableUnavailable.
 	Undecryptable func(kind string)
+	// HistorySystemEntries runs for each System* type found in a history
+	// answer to a request, with how many entries of it the answer held.
+	HistorySystemEntries func(typ string, n int)
 }
 
 // ManagerConfig sets the Manager's limits; zero values select the defaults.

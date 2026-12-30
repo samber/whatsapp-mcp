@@ -42,6 +42,23 @@ const (
 	UndecryptableUnavailable = "unavailable"
 )
 
+// Types of system entry of a history answer, a fixed set for the
+// history_system_entries_total metric. A system entry is a chat event (security
+// code change, group change, call) the phone sends in the message list: it has
+// no message content, so it is never a message.
+const (
+	// SystemSecurity: the security code of a contact changed.
+	SystemSecurity = "security"
+	// SystemDevice: a contact's device list changed.
+	SystemDevice = "device"
+	// SystemGroup: a group member or setting changed.
+	SystemGroup = "group"
+	// SystemCall: a missed call.
+	SystemCall = "call"
+	// SystemOther: any other system entry.
+	SystemOther = "other"
+)
+
 // The events below are what the whatsmeow adapter hands the Manager, already
 // stripped to the fields it uses: the Manager never sees a whatsmeow event, so
 // its tests deliver these directly.
@@ -102,6 +119,9 @@ func (k rawKey) olderThan(ts int64, id string) bool {
 type historyEvent struct {
 	Kind  historyKind
 	Chats []historyChat
+	// System counts the system entries of the push by System* type. Only the
+	// count is kept: no entry is stored, so no id or text can leak.
+	System map[string]int
 }
 
 // recentAnswerEvent is the phone's peer-data response to the recent-chats
@@ -381,6 +401,16 @@ func convertHistory(hs *waHistorySync.HistorySync) historyEvent {
 				if m.Time.After(hc.LastAt) {
 					hc.LastAt = m.Time
 				}
+
+				continue
+			}
+
+			if typ, ok := systemType(hm.GetMessage()); ok {
+				if out.System == nil {
+					out.System = make(map[string]int)
+				}
+
+				out.System[typ]++
 			}
 		}
 
@@ -388,6 +418,50 @@ func convertHistory(hs *waHistorySync.HistorySync) historyEvent {
 	}
 
 	return out
+}
+
+// systemType returns the System* type of a history entry that is a system
+// event: it carries a stub type and no message content. An entry with a
+// message is not one, whatever its stub type.
+func systemType(wm *waWeb.WebMessageInfo) (string, bool) {
+	if wm == nil || wm.MessageStubType == nil || wm.GetMessageStubType() == waWeb.WebMessageInfo_UNKNOWN {
+		return "", false
+	}
+
+	if _, _, ok := content(unwrap(wm.GetMessage())); ok {
+		return "", false
+	}
+
+	return classifyStub(wm.GetMessageStubType()), true
+}
+
+// classifyStub maps a stub type to its System* type. The sets are the ones of
+// the read_chat_notifications design; every other stub is SystemOther.
+func classifyStub(st waWeb.WebMessageInfo_StubType) string {
+	switch st { //nolint:exhaustive // every stub type not listed is SystemOther
+	case waWeb.WebMessageInfo_E2E_IDENTITY_CHANGED:
+		return SystemSecurity
+	case waWeb.WebMessageInfo_E2E_DEVICE_CHANGED:
+		return SystemDevice
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_ADD,
+		waWeb.WebMessageInfo_GROUP_PARTICIPANT_ADD_REQUEST_JOIN,
+		waWeb.WebMessageInfo_GROUP_PARTICIPANT_ACCEPT,
+		waWeb.WebMessageInfo_GROUP_PARTICIPANT_LINKED_GROUP_JOIN,
+		waWeb.WebMessageInfo_GROUP_PARTICIPANT_REMOVE,
+		waWeb.WebMessageInfo_GROUP_PARTICIPANT_LEAVE,
+		waWeb.WebMessageInfo_GROUP_PARTICIPANT_PROMOTE,
+		waWeb.WebMessageInfo_GROUP_PARTICIPANT_DEMOTE,
+		waWeb.WebMessageInfo_GROUP_CHANGE_SUBJECT,
+		waWeb.WebMessageInfo_GROUP_CHANGE_DESCRIPTION:
+		return SystemGroup
+	case waWeb.WebMessageInfo_CALL_MISSED_VOICE,
+		waWeb.WebMessageInfo_CALL_MISSED_VIDEO,
+		waWeb.WebMessageInfo_CALL_MISSED_GROUP_VOICE,
+		waWeb.WebMessageInfo_CALL_MISSED_GROUP_VIDEO:
+		return SystemCall
+	default:
+		return SystemOther
+	}
 }
 
 // olderKey returns the older of cur and wm's key; wm without an id is skipped.
