@@ -209,7 +209,7 @@ func (w whatsmeowClient) JoinedGroups(ctx context.Context) ([]*types.GroupInfo, 
 
 func (w whatsmeowClient) AddEventHandler(h func(any)) uint32 {
 	return w.cli.AddEventHandler(func(evt any) {
-		for _, e := range translate(evt) {
+		for _, e := range translate(evt, time.Now()) {
 			h(e)
 		}
 	})

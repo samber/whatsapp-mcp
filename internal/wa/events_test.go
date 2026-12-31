@@ -146,7 +146,7 @@ func TestTranslate_HistoryKinds(t *testing.T) {
 	for typ, want := range kinds {
 		checkHistoryEvent(t, typ, want, translate(&events.HistorySync{Data: &waHistorySync.HistorySync{
 			SyncType: typ.Enum(), Conversations: []*waHistorySync.Conversation{conv},
-		}}))
+		}}, testNow()))
 	}
 }
 
@@ -209,7 +209,7 @@ func TestTranslate_SessionEvents(t *testing.T) {
 	}
 
 	for name, tc := range cases {
-		evs := translate(tc.in)
+		evs := translate(tc.in, testNow())
 		if tc.want == nil {
 			if len(evs) != 0 {
 				t.Errorf("%s: translate = %#v, want none", name, evs)
@@ -223,7 +223,7 @@ func TestTranslate_SessionEvents(t *testing.T) {
 		}
 	}
 
-	if evs := translate(&events.Receipt{}); len(evs) != 0 {
+	if evs := translate(&events.Receipt{}, testNow()); len(evs) != 0 {
 		t.Errorf("receipt: translate = %#v, want none", evs)
 	}
 }
@@ -244,7 +244,7 @@ func TestTranslate_RevokeCarriesSenderForms(t *testing.T) {
 	ev.Info.SenderAlt = types.NewJID("99990000123", types.HiddenUserServer)
 	ev.Info.IsFromMe = true
 
-	evs := translate(ev)
+	evs := translate(ev, testNow())
 
 	want := revokeEvent{Chat: testChatJID().String(), ID: "target", Sender: testChatJID().String(), SenderAlt: "99990000123@lid", FromMe: true}
 	if len(evs) != 1 || evs[0] != want {
@@ -264,7 +264,7 @@ func TestTranslate_RawCountIncludesUnconverted(t *testing.T) {
 
 	evs := translate(&events.HistorySync{Data: &waHistorySync.HistorySync{
 		SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{conv},
-	}})
+	}}, testNow())
 
 	h, ok := evs[0].(historyEvent)
 	if !ok || len(h.Chats) != 1 || h.Chats[0].RawCount != 1 || len(h.Chats[0].Msgs) != 0 {
@@ -292,7 +292,7 @@ func peerAnswer() *events.Message {
 func TestTranslate_LiveMessage(t *testing.T) {
 	t.Parallel()
 
-	evs := translate(&events.Message{Info: testInfo(), Message: &waE2E.Message{Conversation: new("hi")}})
+	evs := translate(&events.Message{Info: testInfo(), Message: &waE2E.Message{Conversation: new("hi")}}, testNow())
 	if len(evs) != 1 {
 		t.Fatalf("translate = %#v, want one event", evs)
 	}

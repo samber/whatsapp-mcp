@@ -1,6 +1,7 @@
 package wa
 
 import (
+	"math"
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -8,6 +9,8 @@ import (
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+
+	"github.com/samber/whatsapp-mcp/internal/store"
 )
 
 // Message kinds. Media is never downloaded: a media message keeps only its kind
@@ -173,13 +176,14 @@ type editEvent struct {
 }
 
 // translate turns a whatsmeow event into the Manager's events; events the
-// Manager does not use give none. It never keeps media bytes, links or keys.
-func translate(evt any) []any {
+// Manager does not use give none. It never keeps media bytes, links or keys. now
+// bounds the times of a history push (see unixSeconds).
+func translate(evt any, now time.Time) []any {
 	switch e := evt.(type) {
 	case *events.Message:
 		return translateMessage(e)
 	case *events.HistorySync:
-		return []any{convertHistory(e.Data)}
+		return []any{convertHistory(e.Data, now)}
 	case *events.LoggedOut:
 		return []any{loggedOutEvent{Reason: logoutReason(e)}}
 	case *events.TemporaryBan:
@@ -369,9 +373,23 @@ var historyKinds = map[waHistorySync.HistorySync_HistorySyncType]historyKind{
 	waHistorySync.HistorySync_INITIAL_BOOTSTRAP:              historyBootstrap,
 }
 
+// unixSeconds returns a time of a history push in unix seconds, or false when it
+// is further past now than an anchor may be. The phone states no unit: a value in
+// milliseconds would put its chat first in the list, ahead of every real message.
+func unixSeconds(ts uint64, now time.Time) (int64, bool) {
+	if ts > math.MaxInt64 {
+		return 0, false
+	}
+
+	sec := int64(ts)
+
+	return sec, sec <= now.Add(store.MaxAnchorClockSkew).Unix()
+}
+
 // convertHistory decodes a history push: per conversation its id, title,
-// unread count and messages.
-func convertHistory(hs *waHistorySync.HistorySync) historyEvent {
+// unread count and messages. A message with an impossible time is dropped: it has
+// no place in the chat's order.
+func convertHistory(hs *waHistorySync.HistorySync, now time.Time) historyEvent {
 	out := historyEvent{Kind: historyKinds[hs.GetSyncType()]}
 
 	for _, conv := range hs.GetConversations() {
@@ -388,14 +406,14 @@ func convertHistory(hs *waHistorySync.HistorySync) historyEvent {
 			RawCount: len(conv.GetMessages()),
 		}
 
-		if ts := conv.GetConversationTimestamp(); ts > 0 {
-			hc.LastAt = time.Unix(int64(ts), 0) //nolint:gosec // G115: a unix time in seconds fits int64
+		if ts, ok := unixSeconds(conv.GetConversationTimestamp(), now); ok && ts > 0 {
+			hc.LastAt = time.Unix(ts, 0)
 		}
 
 		for _, hm := range conv.GetMessages() {
-			hc.Oldest = olderKey(hc.Oldest, hm.GetMessage())
+			hc.Oldest = olderKey(hc.Oldest, hm.GetMessage(), now)
 
-			if m, ok := convertWebMessage(chat, hm.GetMessage()); ok {
+			if m, ok := convertWebMessage(chat, hm.GetMessage(), now); ok {
 				hc.Msgs = append(hc.Msgs, m)
 
 				if m.Time.After(hc.LastAt) {
@@ -464,15 +482,13 @@ func classifyStub(st waWeb.WebMessageInfo_StubType) string {
 	}
 }
 
-// olderKey returns the older of cur and wm's key; wm without an id is skipped.
-func olderKey(cur rawKey, wm *waWeb.WebMessageInfo) rawKey {
-	k := rawKey{
-		ID:     wm.GetKey().GetID(),
-		FromMe: wm.GetKey().GetFromMe(),
-		TS:     int64(wm.GetMessageTimestamp()), //nolint:gosec // G115: a unix time in seconds fits int64
-	}
+// olderKey returns the older of cur and wm's key; wm without an id or with an
+// impossible time is skipped.
+func olderKey(cur rawKey, wm *waWeb.WebMessageInfo, now time.Time) rawKey {
+	ts, ok := unixSeconds(wm.GetMessageTimestamp(), now)
+	k := rawKey{ID: wm.GetKey().GetID(), FromMe: wm.GetKey().GetFromMe(), TS: ts}
 
-	if k.ID == "" || k.TS <= 0 {
+	if !ok || k.ID == "" || k.TS <= 0 {
 		return cur
 	}
 
@@ -483,10 +499,13 @@ func olderKey(cur rawKey, wm *waWeb.WebMessageInfo) rawKey {
 	return cur
 }
 
-// convertWebMessage converts one history message of chat.
-func convertWebMessage(chat types.JID, wm *waWeb.WebMessageInfo) (Message, bool) {
+// convertWebMessage converts one history message of chat; false for one without
+// an id, with an impossible time or that holds no message.
+func convertWebMessage(chat types.JID, wm *waWeb.WebMessageInfo, now time.Time) (Message, bool) {
 	key := wm.GetKey()
-	if key.GetID() == "" {
+
+	ts, ok := unixSeconds(wm.GetMessageTimestamp(), now)
+	if !ok || key.GetID() == "" {
 		return Message{}, false
 	}
 
@@ -494,7 +513,7 @@ func convertWebMessage(chat types.JID, wm *waWeb.WebMessageInfo) (Message, bool)
 		MessageSource: types.MessageSource{Chat: chat, IsFromMe: key.GetFromMe()},
 		ID:            key.GetID(),
 		PushName:      wm.GetPushName(),
-		Timestamp:     time.Unix(int64(wm.GetMessageTimestamp()), 0), //nolint:gosec // G115: a unix time in seconds fits int64
+		Timestamp:     time.Unix(ts, 0),
 	}
 
 	switch {
