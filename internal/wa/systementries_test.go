@@ -83,7 +83,7 @@ func TestConvertHistory_CountsSystemEntries(t *testing.T) {
 
 	h := convertHistory(&waHistorySync.HistorySync{
 		SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{conv},
-	})
+	}, testNow())
 
 	want := map[string]int{SystemSecurity: 2, SystemDevice: 1, SystemGroup: 1, SystemCall: 1, SystemOther: 1}
 	if !maps.Equal(h.System, want) {
@@ -112,7 +112,7 @@ func TestTranslate_HistoryWithoutSystemEntries(t *testing.T) {
 
 	evs := translate(&events.HistorySync{Data: &waHistorySync.HistorySync{
 		SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{conv},
-	}})
+	}}, testNow())
 
 	if h, ok := evs[0].(historyEvent); !ok || len(h.System) != 0 {
 		t.Errorf("translate = %#v, want no system entries", evs)
