@@ -194,6 +194,7 @@ func (u *Upstream) renderPair(w http.ResponseWriter, r *http.Request, status int
 
 	if png := u.qrPNGLocked(s); png != nil && s.state == statePairing {
 		// A data URI built here from PNG bytes, never from input: safe as a URL.
+		// bearer:disable go_gosec_injection_template_injection
 		v.QR = template.URL(dataURIPNG + base64.StdEncoding.EncodeToString(png)) //nolint:gosec // G203: built from our own PNG bytes
 	}
 

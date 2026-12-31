@@ -153,6 +153,8 @@ func dropLeftGroups(ctx context.Context, tx *sql.Tx, userID, kept string) error 
 
 // GroupNames lists a user's stored groups by name, ignoring case, then by id.
 func (s *Store) GroupNames(ctx context.Context, userID string) (groups []GroupName, err error) {
+	// A literal statement with ? placeholders: no value is concatenated into the SQL.
+	// bearer:disable go_gosec_sql_concat_sqli
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT group_jid, name, members FROM group_names WHERE user_id = ? ORDER BY name COLLATE NOCASE, group_jid`, userID)
 	if err != nil {

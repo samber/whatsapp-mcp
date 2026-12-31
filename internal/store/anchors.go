@@ -202,6 +202,8 @@ func upsertUserAnchors(ctx context.Context, tx *sql.Tx, userID string, as []Anch
 
 // Anchors lists a user's anchors, newest first.
 func (s *Store) Anchors(ctx context.Context, userID string) (anchors []Anchor, err error) {
+	// listAnchorsSQL is a constant statement; the user id is a bound argument.
+	// bearer:disable go_gosec_sql_concat_sqli
 	rows, err := s.db.QueryContext(ctx,
 		listAnchorsSQL, userID)
 	if err != nil {
@@ -243,6 +245,8 @@ func (s *Store) Anchor(ctx context.Context, userID, chatJID string) (Anchor, boo
 
 // DeleteAnchors removes every anchor of a user.
 func (s *Store) DeleteAnchors(ctx context.Context, userID string) error {
+	// A literal statement with ? placeholders: no value is concatenated into the SQL.
+	// bearer:disable go_gosec_sql_concat_sqli
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM chat_anchors WHERE user_id = ?`, userID); err != nil {
 		return fmt.Errorf("store: delete anchors: %w", err)
 	}

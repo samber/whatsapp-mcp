@@ -10,6 +10,8 @@ const TARGET = fileURLToPath(new URL('../dist/', import.meta.url));
 try {
   await stat(SOURCE);
 } catch (err) {
+  // The logged value is an error object about a missing build directory, never a secret.
+  // bearer:disable javascript_lang_logger_leak
   console.error(`copy-assets: ${SOURCE} is missing; did \`astro build\` succeed?`, err);
   process.exit(1);
 }
