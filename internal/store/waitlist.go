@@ -72,6 +72,8 @@ func (s *Store) AddWaitlist(ctx context.Context, email string, now time.Time) (e
 // PurgeWaitlist deletes the rows created strictly before cutoff and returns
 // how many went.
 func (s *Store) PurgeWaitlist(ctx context.Context, cutoff time.Time) (int, error) {
+	// A literal statement with ? placeholders: no value is concatenated into the SQL.
+	// bearer:disable go_gosec_sql_concat_sqli
 	res, err := s.db.ExecContext(ctx, `DELETE FROM waitlist WHERE created_at < ?`, cutoff.Unix())
 	if err != nil {
 		return 0, fmt.Errorf("store: purge waitlist: %w", err)

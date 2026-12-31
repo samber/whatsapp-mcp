@@ -159,6 +159,8 @@ func (s *Store) insertPreKeys(ctx context.Context, ks []*keys.PreKey) error {
 		args = append(args, s.JID, k.KeyID, k.Priv[:])
 	}
 
+	// The statement is built from a fixed template and ? placeholders only; the key ids and keys are bound arguments.
+	// bearer:disable go_gosec_sql_concat_sqli
 	_, err := s.db.ExecContext(ctx, q.String(), args...)
 
 	return err

@@ -112,6 +112,8 @@ func legacyDeviceJID(d types.JID) string {
 // collectNames runs a read of cols nullable text columns and hands each value
 // to visit.
 func collectNames(ctx context.Context, db *sql.DB, query string, args []any, cols int, visit func(string)) (err error) {
+	// Every caller passes a literal statement; values go through args.
+	// bearer:disable go_gosec_sql_concat_sqli
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
