@@ -31,6 +31,9 @@ const (
 	// testOfflineWait is the fixture's wait for the end of the queued events: the
 	// fake client never sends the marker, so the calls must not wait long for it.
 	testOfflineWait = time.Millisecond
+	// testCloseWait bounds the fixture's cleanup Close: far above any handler
+	// the fakes run, so only a hung one trips it.
+	testCloseWait = 10 * time.Second
 	// testRetention is the buffer window of the fixture.
 	testRetention = 6 * time.Hour
 	// testNowTS is the fixture's clock and message time (unix seconds): in the
@@ -140,6 +143,11 @@ func newManagerFixture(t *testing.T, opts ...fixtureOption) *managerFixture {
 
 	deps.NewClient = f.newClient
 	f.m = NewManager(cfg, deps)
+
+	// Event handlers (a session death deleting rows, for one) may still be
+	// writing when the test body returns; they must end before the cleanups
+	// registered earlier (store close, TempDir removal) run.
+	t.Cleanup(func() { _ = f.m.Close(time.Now().Add(testCloseWait)) })
 
 	return f
 }
